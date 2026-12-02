@@ -31,21 +31,14 @@ expect_resolve(const char* raw, const char* rel, const char* what) {
     char expected[8192];
     if(rel != NULL) snprintf(expected, sizeof(expected), "%s%s%s", base, (rel[0] == '\0') ? "" : "/", rel);
     char* path = path_alloc(raw);
-    char* before = NULL;
-    (void) darrputstr(before, path);
-    char* got = path_resolve(path);
-    expect_path(got, (rel == NULL) ? NULL : expected, what);
-    (void) got;
-    if(rel == NULL) {
-        expect_path(path, before, "hh_path_resolve changed the path on failure");
-    } else {
-        ASSERT(got == path, "%s: hh_path_resolve did not return the path", what);
+    path = path_resolve(path);
+    expect_path(path, (rel == NULL) ? NULL : expected, what);
+    if(path != NULL) {
         char* again = path_alloc(path);
-        path_resolve(again);
+        again = path_resolve(again);
         expect_path(again, expected, "hh_path_resolve is not idempotent");
         path_free(again);
     }
-    darrfree(before);
     path_free(path);
 }
 
@@ -130,7 +123,7 @@ test_lexical(void) {
     expect_path(root, "/", "alloc of \"//\"");
     path_free(root);
     char* path = path_alloc(base);
-    path_join(path, "/x//y/./", "..", "z");
+    path = path_join(path, "/x//y/./", "..", "z");
     char expected[8192];
     snprintf(expected, sizeof(expected), "%s/x/y/../z", base);
     expect_path(path, expected, "join did not normalize lexically");
@@ -138,7 +131,7 @@ test_lexical(void) {
     path_free(path);
     path = path_alloc("/a/..");
     ASSERT(path != NULL && !path_is_root(path) && strcmp(path_name(path), "..") == 0, "lexical \"..\" was collapsed");
-    path_parent(path);
+    path = path_parent(path);
     expect_path(path, "/a", "hh_path_parent on a trailing \"..\"");
     path_free(path);
 }
@@ -163,26 +156,38 @@ test_resolve(void) {
     expect_resolve("loop", NULL, "resolve of a self loop");
     expect_resolve("loop_a/x", NULL, "resolve of a two link loop");
     char* path = path_alloc("link_up");
-    path_resolve(path);
+    path = path_resolve(path);
     expect_path(path, base_parent, "resolve of a link to \"../\"");
     path_free(path);
     path = path_alloc("/../..");
-    path_resolve(path);
+    path = path_resolve(path);
     expect_path(path, "/", "resolve above the root");
     ASSERT(path_is_root(path), "resolved root is not root");
     path_free(path);
     char* none = NULL;
-    path_resolve(none);
+    none = path_resolve(none);
     ASSERT(none == NULL, "hh_path_resolve on NULL");
     path = path_alloc(base);
-    path_join(path, "link_rel");
-    path_resolve(path);
-    path_join(path, "..", "..", "link_file");
-    path_resolve(path);
+    path = path_join(path, "link_rel");
+    path = path_resolve(path);
+    path = path_join(path, "..", "..", "link_file");
+    path = path_resolve(path);
     char expected[8192];
     snprintf(expected, sizeof(expected), "%s/file", base);
     expect_path(path, expected, "join then resolve");
     path_free(path);
+    path = path_resolve(path_join(path_alloc("dir"), "sub", "..", "sub"));
+    snprintf(expected, sizeof(expected), "%s/dir/sub", base);
+    expect_path(path, expected, "chained alloc, join and resolve");
+    path_free(path);
+    path = path_join(path_alloc("dir"), "a", NULL, "b");
+    expect_path(path, NULL, "join with a NULL element");
+    path = path_resolve(path_join(path_alloc(NULL), "x"));
+    expect_path(path, NULL, "chain from a NULL alloc");
+    path = path_resolve(path_join(path_alloc("loop"), "x"));
+    expect_path(path, NULL, "chain through a link loop");
+    path = path_parent(path_parent(path_alloc("/a")));
+    expect_path(path, NULL, "chained parents past the root");
 }
 
 static void
@@ -192,7 +197,7 @@ expect_kind(const char* raw, _Bool exists, _Bool is_file) {
     char* path = path_alloc(raw);
     ASSERT(path_exists(path) == exists && path_is_file(path) == is_file,
         "\"%s\": exists = %d, is_file = %d, expected %d, %d", raw, path_exists(path), path_is_file(path), exists, is_file);
-    path_resolve(path);
+    path = path_resolve(path);
     ASSERT(path_exists(path) == exists && path_is_file(path) == is_file,
         "resolved \"%s\": exists = %d, is_file = %d, expected %d, %d", raw, path_exists(path), path_is_file(path), exists, is_file);
     path_free(path);
@@ -229,23 +234,22 @@ test_helpers(void) {
     }
     expect_kind("locked/inner", 1, 1);
     char* root = path_alloc("/");
-    ASSERT(path_is_root(root) && path_name(root) == NULL && path_parent(root) == NULL, "root helpers failed");
+    ASSERT(path_is_root(root) && path_name(root) == NULL, "root helpers failed");
     ASSERT(path_exists(root) && !path_is_file(root), "root is not an existing directory");
-    path_join(root, "a.b.c");
+    root = path_join(root, "a.b.c");
     ASSERT(!path_is_root(root) && strcmp(path_name(root), "a.b.c") == 0, "name with dots failed");
-    char* parent = path_parent(root);
-    (void) parent;
-    ASSERT(parent == root && path_is_root(root) && strcmp(root, "/") == 0 && darrlen(root) == 2, "parent of a single component");
-    path_free(root);
+    root = path_parent(root);
+    ASSERT(root != NULL && path_is_root(root) && strcmp(root, "/") == 0 && darrlen(root) == 2, "parent of a single component");
+    root = path_parent(root);
+    ASSERT(root == NULL, "parent of the root did not return NULL");
     char* deep = path_alloc(base);
-    path_join(deep, "a", "b", "c", "d");
+    deep = path_join(deep, "a", "b", "c", "d");
     size_t steps = 0;
-    while(path_parent(deep) != NULL) {
+    while((deep = path_parent(deep)) != NULL) {
         ASSERT(strlen(deep) + 1 == darrlen(deep), "hh_path_parent broke parity: \"%s\"", deep);
         ++steps;
     }
-    ASSERT(path_is_root(deep) && steps > 4, "walk to root failed after %zu steps", steps);
-    path_free(deep);
+    ASSERT(steps > 4, "walk to root failed after %zu steps", steps);
 }
 #else
 static void
@@ -258,7 +262,7 @@ test_windows(void) {
     path_free(path);
     path = path_alloc("C:\\a\\..\\b");
     expect_path(path, "C:/a/../b", "\"..\" kept verbatim");
-    path_resolve(path);
+    path = path_resolve(path);
     expect_path(path, "C:/b", "resolve collapsed \"..\"");
     path_free(path);
     const char* rejected[] = { "\\\\server\\share\\x", "//server/share", "\\\\?\\C:\\x", "\\\\.\\COM1", "" };
@@ -270,7 +274,7 @@ test_windows(void) {
     ASSERT(cwd != NULL && cwd[1] == ':' && cwd[2] == '/', "cwd is not a drive path: \"%s\"", cwd ? cwd : "(null)");
     char* rel = path_alloc("rel\\x");
     char* expected = path_alloc(cwd);
-    path_join(expected, "rel", "x");
+    expected = path_join(expected, "rel", "x");
     expect_path(rel, expected, "relative path");
     path_free(rel);
     path_free(expected);
@@ -281,47 +285,47 @@ test_windows(void) {
     char drive_rel[] = { cwd[0], ':', 'x', '\0' };
     path = path_alloc(drive_rel);
     expected = path_alloc(cwd);
-    path_join(expected, "x");
+    expected = path_join(expected, "x");
     expect_path(path, expected, "drive relative path");
     path_free(path);
     path_free(expected);
     path_free(cwd);
     path = path_alloc("C:/");
-    ASSERT(path_is_root(path) && path_parent(path) == NULL && path_name(path) == NULL, "drive root helpers");
+    ASSERT(path_is_root(path) && path_name(path) == NULL, "drive root helpers");
     ASSERT(path_exists(path) && !path_is_file(path), "drive root is not an existing directory");
-    path_join(path, "a");
-    char* parent = path_parent(path);
-    (void) parent;
-    ASSERT(parent == path && strcmp(path, "C:/") == 0, "parent did not stop at the drive root");
-    path_free(path);
+    path = path_join(path, "a");
+    path = path_parent(path);
+    ASSERT(path != NULL && strcmp(path, "C:/") == 0, "parent did not stop at the drive root");
+    path = path_parent(path);
+    ASSERT(path == NULL, "parent of a drive root did not return NULL");
     char tmp[MAX_PATH + 1];
     DWORD got = GetTempPathA(sizeof(tmp), tmp);
     (void) got;
     ASSERT(got > 0 && got < sizeof(tmp), "GetTempPathA failed");
     char* dir = path_alloc(tmp);
-    path_join(dir, "hh_path_test");
+    dir = path_join(dir, "hh_path_test");
     (void) CreateDirectoryA(dir, NULL);
     char* file = path_alloc(dir);
-    path_join(file, "file");
+    file = path_join(file, "file");
     FILE* handle = fopen(file, "w");
     if(handle != NULL) fclose(handle);
     ASSERT(path_exists(dir) && !path_is_file(dir), "temp directory helpers");
     ASSERT(path_exists(file) && path_is_file(file), "temp file helpers");
     char* resolved = path_alloc(dir);
-    path_resolve(resolved);
+    resolved = path_resolve(resolved);
     ASSERT(resolved != NULL && path_exists(resolved) && strcmp(path_name(resolved), "hh_path_test") == 0,
         "resolve of an existing directory: \"%s\"", resolved ? resolved : "(null)");
-    path_join(resolved, "missing", "..", "tail");
-    path_resolve(resolved);
+    resolved = path_join(resolved, "missing", "..", "tail");
+    resolved = path_resolve(resolved);
     ASSERT(resolved != NULL && strcmp(path_name(resolved), "tail") == 0 && !path_exists(resolved), "resolve of a missing tail");
     path_free(resolved);
     char* link = path_alloc(dir);
-    path_join(link, "link");
+    link = path_join(link, "link");
     if(CreateSymbolicLinkA(link, file, 0) && GetFileAttributesA(link) != INVALID_FILE_ATTRIBUTES) {
         char* target = path_alloc(link);
-        path_resolve(target);
+        target = path_resolve(target);
         char* expect_target = path_alloc(file);
-        path_resolve(expect_target);
+        expect_target = path_resolve(expect_target);
         expect_path(target, expect_target, "resolve of a symbolic link");
         path_free(target);
         path_free(expect_target);
@@ -330,7 +334,7 @@ test_windows(void) {
         DBG("symbolic links unavailable (error %lu), skipping symbolic link checks", (unsigned long) GetLastError());
     }
     char* missing = path_alloc(dir);
-    path_join(missing, "missing");
+    missing = path_join(missing, "missing");
     ASSERT(!path_exists(missing) && !path_is_file(missing), "missing path exists");
     path_free(missing);
     DeleteFileA(file);
@@ -346,22 +350,22 @@ static void
 test_join(void) {
     char* path = path_alloc("/");
     ASSERT(path != NULL && path_is_root(path), "hh_path_alloc failed on root");
-    path_join(path, "usr");
+    path = path_join(path, "usr");
     ASSERT(strcmp(path, "/usr") == 0 && strlen(path) + 1 == darrlen(path),
         "hh_path_join onto root failed: path = \"%s\", len = %zu", path, darrlen(path));
-    path_join(path, "/lib/", "x", "");
+    path = path_join(path, "/lib/", "x", "");
     ASSERT(strcmp(path, "/usr/lib/x") == 0 && strlen(path) + 1 == darrlen(path),
         "hh_path_join with slashes failed: path = \"%s\", len = %zu", path, darrlen(path));
-    path_join(path, "y/");
+    path = path_join(path, "y/");
     ASSERT(strcmp(path, "/usr/lib/x/y") == 0 && strlen(path) + 1 == darrlen(path),
         "hh_path_join with trailing slash failed: path = \"%s\", len = %zu", path, darrlen(path));
     ASSERT(strcmp(path_name(path), "y") == 0, "hh_path_name failed after join");
-    path_parent(path);
+    path = path_parent(path);
     ASSERT(strcmp(path, "/usr/lib/x") == 0 && strlen(path) + 1 == darrlen(path),
         "hh_path_parent after join failed: path = \"%s\", len = %zu", path, darrlen(path));
     path_free(path);
     char* none = NULL;
-    path_join(none, "a");
+    none = path_join(none, "a");
     ASSERT(none == NULL, "hh_path_join returned non-NULL for NULL path");
 }
 
@@ -372,24 +376,22 @@ test_aliasing(void) {
     char expected[256] = "/tmp/abcdefgh";
     for(int i = 0; i < 12; ++i) {
         strcat(expected, "/abcdefgh");
-        path_join(path, path_name(path));
+        path = path_join(path, path_name(path));
         ASSERT(strcmp(path, expected) == 0 && strlen(path) + 1 == darrlen(path),
             "hh_path_join with self-aliased element failed: path = \"%s\"", path);
     }
     span self = { .ptr = path + 1, .end = path + 4 };
-    path_join_span(path, self);
+    path = path_join_span(path, self);
     strcat(expected, "/tmp");
     ASSERT(strcmp(path, expected) == 0 && strlen(path) + 1 == darrlen(path),
         "hh_path_join_span with self-aliased span failed: path = \"%s\"", path);
     path_free(path);
     char* root = path_alloc("/");
-    char* parent = path_parent(root);
-    (void) parent;
-    ASSERT(parent == NULL && strcmp(root, "/") == 0 && darrlen(root) == 2, "hh_path_parent modified root path");
-    path_join(root, "a");
-    parent = path_parent(root);
-    ASSERT(parent == root && strcmp(root, "/") == 0 && darrlen(root) == 2, "hh_path_parent failed to reach root");
-    path_free(root);
+    root = path_join(root, "a");
+    root = path_parent(root);
+    ASSERT(root != NULL && strcmp(root, "/") == 0 && darrlen(root) == 2, "hh_path_parent failed to reach root");
+    root = path_parent(root);
+    ASSERT(root == NULL, "hh_path_parent did not consume a root path");
 }
 
 static void
@@ -427,7 +429,7 @@ main(void) {
     // check joining
     const char* name_header = "h.h";
     char* path_header = path_alloc(path_root);
-    path_join(path_header, name_header);
+    path_header = path_join(path_header, name_header);
     ASSERT(path_header != NULL, "hh_path_join returned NULL");
     ASSERT(strlen(path_header) + 1 == darrlen(path_header),
         "hh_path_join broke parity between hh_darrlen and strlen: "
@@ -438,7 +440,7 @@ main(void) {
     DBG("Joined \"h.h\" to path_root: "
         "path = %s, len = %zu, cap = %zu", path_header, darrlen(path_header), darrcap(path_header));
     // take parent
-    hh_path_parent(path_header);
+    path_header = hh_path_parent(path_header);
     ASSERT(path_header != NULL, "hh_path_parent returned NULL before system root");
     DBG("Took parent of path_header: "
         "path = %s, len = %zu, cap = %zu", path_header, darrlen(path_header), darrcap(path_header));
@@ -455,9 +457,8 @@ main(void) {
     DBG("Traversing from path_root to system root: "
         "path = %s, len = %zu, cap = %zu", path_root, darrlen(path_root), darrcap(path_root));
     while(!path_is_root(path_root)) {
-        char* parent = path_parent(path_root);
-        (void) parent;
-        ASSERT(parent == path_root && path_exists(path_root), 
+        path_root = path_parent(path_root);
+        ASSERT(path_root != NULL && path_exists(path_root), 
             "hh_path_parent returned non-existent path while not at system root: "
             "path = %s, len = %zu, cap = %zu",  path_root, darrlen(path_root), darrcap(path_root));
         ASSERT(strlen(path_root) + 1 == darrlen(path_root), 
@@ -467,21 +468,14 @@ main(void) {
             "path = %s, len = %zu, cap = %zu", path_root, darrlen(path_root), darrcap(path_root));
     }
     // validate system root properties
-    char* root_len = path_root + darrlen(path_root);
-    char* root_parent = path_parent(path_root);
-    (void) root_len;
-    (void) root_parent;
-    ASSERT(root_parent == NULL && path_root + darrlen(path_root) == root_len, 
-        "hh_path_parent returned non-NULL while hh_path_is_root was truthy: "
-        "path = %s, len = %zu, cap = %zu",  path_root, darrlen(path_root), darrcap(path_root));
     ASSERT(path_exists(path_root), 
         "hh_path_exists was false while hh_path_is_root was truthy: "
         "path = %s, len = %zu, cap = %zu",  path_root, darrlen(path_root), darrcap(path_root));
     ASSERT(!path_is_file(path_root), 
         "hh_path_is_file reported that system root is a file, not a directory: "
         "path = %s, len = %zu, cap = %zu",  path_root, darrlen(path_root), darrcap(path_root));
-    // free path_root
-    path_free(path_root);
-    ASSERT(path_root == NULL, "hh_path_free (hh_darrfree) did not set NULL after free");
+    // the parent of the system root consumes it
+    path_root = path_parent(path_root);
+    ASSERT(path_root == NULL, "hh_path_parent returned non-NULL for the system root");
     return 0;
 }

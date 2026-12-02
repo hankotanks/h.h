@@ -40,14 +40,17 @@ hh_span_from(char* str);
 // grabs the next token from the span
 #define hh_span_next(span, ...) HH__span_next_opt((span), (hh_span_opt) { __VA_ARGS__ })
 
-// for use in hh_hmap's .key_f.hash and .key_f.comp
+// for use in hh_hmap's .fn.hash and .fn.comp
 size_t
 hh_span_hash(const void* ptr, size_t sz);
 int
 hh_span_comp(const void* fst, const void* snd, size_t sz);
 
-// appends a span to an hh_path
-#define hh_path_join_span(path, elem) ((path) = HH__path_join_span((path), (elem)))
+// appends a span to a path, consuming it like hh_path_join
+// return: the joined path, or NULL if path is NULL or span.ptr is NULL (the path is freed)
+// an empty span leaves the path unchanged
+HH_NODISCARD char*
+hh_path_join_span(char* path, hh_span span);
 // SECTION(HEADER, END)
 
 //
@@ -71,9 +74,6 @@ size_t
 HH__span_matches(hh_span* span, hh_span_opt opt);
 hh_span
 HH__span_next_opt(hh_span* span, hh_span_opt opt);
-
-char*
-HH__path_join_span(char* path, hh_span span);
 // SECTION(HEADER_PRIVATE, END)
 
 #ifdef HH_IMPLEMENTATION
@@ -161,8 +161,12 @@ hh_span_comp(const void* fst, const void* snd, size_t sz) {
 }
 
 char*
-HH__path_join_span(char* path, hh_span span) {
+hh_path_join_span(char* path, hh_span span) {
     if(path == NULL) return NULL;
+    if(span.ptr == NULL) {
+        hh_darrfree(path);
+        return NULL;
+    }
     if(hh_span_len(span) == 0) return path;
     return HH__path_append(path, span.ptr, hh_span_len(span));
 }

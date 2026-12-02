@@ -102,6 +102,11 @@ hh_log_stream_get(int level);
 #else
 #define HH_FALLTHROUGH
 #endif // __GNUC__ or __clang__
+#if defined(__GNUC__) || defined(__clang__)
+#define HH_NODISCARD __attribute__((warn_unused_result))
+#else
+#define HH_NODISCARD
+#endif // __GNUC__ or __clang__
 
 // stringify
 #define HH_STRINGIFY(x) HH__STRINGIFY(x)
@@ -177,6 +182,14 @@ typedef union {
 #define hh_darrswap(arr, i, j)      (HH__darrswap((arr), (i), (j)))
 #define hh_darrswapdel(arr, i)      (HH__darrswap((arr), (i), hh_darrlen(arr) - 1), hh_darrpop(arr))
 
+// paths are dynamic char arrays, the length includes the null-terminator
+// transforms (hh_path_join, hh_path_resolve, hh_path_parent) consume [in] path:
+// they return the path (which may have moved) on success,
+// or free it and return NULL on failure, a NULL path returns NULL
+// always assign the result, eg. path = hh_path_join(path, "sub"),
+// which allows chaining: hh_path_resolve(hh_path_join(hh_path_alloc(raw), "sub", "file.txt"))
+// queries (hh_path_exists, hh_path_is_file, hh_path_is_root, hh_path_name) do not consume the path
+
 // hh_path_alloc
 // [in const] raw: a cstr representing a raw path
 // return: heap-allocated dynamic array containing the normalized path, NULL on failure
@@ -187,15 +200,16 @@ typedef union {
 // * (WINDOWS ONLY) backslashes "\\" are also separators and volume names are capitalized "c:" -> "C:"
 // * (WINDOWS ONLY) only drive paths are supported, UNC and device paths return NULL
 // Symbolic links are not followed, see hh_path_resolve
-char*
+HH_NODISCARD char*
 hh_path_alloc(const char* raw);
 // hh_path_resolve
-// [in] path: a path originally constructed with hh_path_alloc
-// return: same as [in] path, or NULL on failure (the path is left unchanged)
+// [in] path: a path originally constructed with hh_path_alloc, consumed
+// return: the resolved path, or NULL on failure
 // Resolves ".." components and every symbolic link in the existing prefix of the path,
 // components that do not exist are kept (like `readlink -m`)
 // Fails on symbolic link loops, and on Windows when a link resolves to a UNC path
-#define hh_path_resolve(path) (HH__path_resolve(&(path)))
+HH_NODISCARD char*
+hh_path_resolve(char* path);
 // hh_path_exists
 // [in const] path: a path originally constructed with hh_path_alloc
 // return: truthy if path exists, falsy otherwise
@@ -214,27 +228,23 @@ hh_path_is_file(const char* path);
 _Bool
 hh_path_is_root(const char* path);
 // hh_path_join
-// [in] path: a path originally constructed with hh_path_alloc
-// [in] ...: any number of path elements that should be joined
-// return: same as [in] path
-// This is structured as a macro to avoid the case where a reallocation
-// causes the input and output pointers to differ.
+// [in] path: a path originally constructed with hh_path_alloc, consumed
+// [in] ...: between 1 and 127 path elements (const char*) that should be joined
+// return: the joined path, or NULL if any element is NULL
 // Elements are normalized like hh_path_alloc and always treated as relative,
 // symbolic links are not followed
-// NULL is returned when the provided path is NULL
-#define hh_path_join(path, ...) ((path) = HH__path_join((path), __VA_ARGS__, (const char*) NULL))
+#define hh_path_join(path, ...) HH__path_join((path), (size_t) HH_ARGS_LENGTH(__VA_ARGS__), __VA_ARGS__)
 // hh_path_name
 // [in const] path: a path originally constructed with hh_path_alloc
-// return: a pointer to the first character of the last path element
-// This function does not allocate
+// return: a pointer to the first character of the last path element, NULL for a root path
+// This function does not allocate, the result is only valid while path is
 const char*
 hh_path_name(const char* path);
 // hh_path_parent
-// [in] path: a path originally constructed with hh_path_alloc
-// return: same as [in] path, or NULL if path is NULL or already a root path
-// Removes the final element from the path, a final ".." is removed like any other element
-// A root path is left unchanged
-char*
+// [in] path: a path originally constructed with hh_path_alloc, consumed
+// return: the path without its final element, or NULL if path is a root path
+// Removes the final element in place, a final ".." is removed like any other element
+HH_NODISCARD char*
 hh_path_parent(char* path);
 // hh_path_free
 // [in] path: a path originally constructed with hh_path_alloc
@@ -427,14 +437,17 @@ hh_span_from(char* str);
 // grabs the next token from the span
 #define hh_span_next(span, ...) HH__span_next_opt((span), (hh_span_opt) { __VA_ARGS__ })
 
-// for use in hh_hmap's .key_f.hash and .key_f.comp
+// for use in hh_hmap's .fn.hash and .fn.comp
 size_t
 hh_span_hash(const void* ptr, size_t sz);
 int
 hh_span_comp(const void* fst, const void* snd, size_t sz);
 
-// appends a span to an hh_path
-#define hh_path_join_span(path, elem) ((path) = HH__path_join_span((path), (elem)))
+// appends a span to a path, consuming it like hh_path_join
+// return: the joined path, or NULL if path is NULL or span.ptr is NULL (the path is freed)
+// an empty span leaves the path unchanged
+HH_NODISCARD char*
+hh_path_join_span(char* path, hh_span span);
 
 //
 //
@@ -542,10 +555,8 @@ HH__darroffset(const void* base, size_t sz, const void* ptr);
 #define HH__PATH_LINK_MAX 40
 
 // helper functions for hh_path
-char*
-HH__path_join(char* path, ...);
-char*
-HH__path_resolve(char** path_ptr);
+HH_NODISCARD char*
+HH__path_join(char* path, size_t n, ...);
 char*
 HH__path_append(char* path, const char* elem, size_t len);
 
@@ -719,9 +730,6 @@ size_t
 HH__span_matches(hh_span* span, hh_span_opt opt);
 hh_span
 HH__span_next_opt(hh_span* span, hh_span_opt opt);
-
-char*
-HH__path_join_span(char* path, hh_span span);
 
 #ifdef HH_IMPLEMENTATION
 
@@ -1034,9 +1042,7 @@ hh_path_alloc(const char* raw) {
 
 #ifdef _WIN32
 char*
-HH__path_resolve(char** path_ptr) {
-    HH_ASSERT_INVARIANT(path_ptr != NULL);
-    const char* path = path_ptr[0];
+hh_path_resolve(char* path) {
     if(path == NULL) return NULL;
     HH_ASSERT_INVARIANT(hh_darrlen(path) > HH__PATH_ROOT_LEN && hh_darrlast(path) == '\0');
     char* full = NULL;
@@ -1085,19 +1091,17 @@ HH__path_resolve(char** path_ptr) {
     out = HH__path_append(out, full + prefix, len - prefix);
     hh_darrfree(full);
     hh_darrfree(final);
-    hh_darrfree(path_ptr[0]);
-    path_ptr[0] = out;
+    hh_darrfree(path);
     return out;
 failure:
     hh_darrfree(full);
     hh_darrfree(final);
+    hh_darrfree(path);
     return NULL;
 }
 #else
 char*
-HH__path_resolve(char** path_ptr) {
-    HH_ASSERT_INVARIANT(path_ptr != NULL);
-    const char* path = path_ptr[0];
+hh_path_resolve(char* path) {
     if(path == NULL) return NULL;
     HH_ASSERT_INVARIANT(hh_darrlen(path) > HH__PATH_ROOT_LEN && hh_darrlast(path) == '\0' && path[0] == '/');
     char* out = HH__path_root('/');
@@ -1117,7 +1121,7 @@ HH__path_resolve(char** path_ptr) {
             continue;
         }
         if(len == 2 && rest[pos] == '.' && rest[pos + 1] == '.') {
-            if(!hh_path_is_root(out)) (void) hh_path_parent(out);
+            if(!hh_path_is_root(out)) out = hh_path_parent(out);
             pos = next;
             continue;
         }
@@ -1146,9 +1150,7 @@ HH__path_resolve(char** path_ptr) {
     hh_darrfree(rest);
     hh_darrfree(next_rest);
     hh_darrfree(target);
-    if(out == NULL) return NULL;
-    hh_darrfree(path_ptr[0]);
-    path_ptr[0] = out;
+    hh_darrfree(path);
     return out;
 }
 #endif // _WIN32
@@ -1188,12 +1190,18 @@ hh_path_is_root(const char* path) {
 }
 
 char*
-HH__path_join(char* path, ...) {
+HH__path_join(char* path, size_t n, ...) {
     if(path == NULL) return NULL;
     va_list args;
-    va_start(args, path);
-    const char* sub;
-    while((sub = va_arg(args, const char*)) != NULL) path = HH__path_append(path, sub, strlen(sub));
+    va_start(args, n);
+    for(size_t i = 0; i < n; ++i) {
+        const char* elem = va_arg(args, const char*);
+        if(elem == NULL) {
+            hh_darrfree(path);
+            break;
+        }
+        path = HH__path_append(path, elem, strlen(elem));
+    }
     va_end(args);
     return path;
 }
@@ -1232,7 +1240,10 @@ hh_path_name(const char* path) {
 char*
 hh_path_parent(char* path) {
     if(path == NULL) return NULL;
-    if(hh_path_is_root(path)) return NULL;
+    if(hh_path_is_root(path)) {
+        hh_darrfree(path);
+        return NULL;
+    }
     HH_ASSERT_INVARIANT(strchr(path, '/') != NULL);
     while(hh_darrlast(path) != '/') (void) hh_darrpop(path);
     if(hh_darrlen(path) > HH__PATH_ROOT_LEN) (void) hh_darrpop(path);
@@ -1744,8 +1755,12 @@ hh_span_comp(const void* fst, const void* snd, size_t sz) {
 }
 
 char*
-HH__path_join_span(char* path, hh_span span) {
+hh_path_join_span(char* path, hh_span span) {
     if(path == NULL) return NULL;
+    if(span.ptr == NULL) {
+        hh_darrfree(path);
+        return NULL;
+    }
     if(hh_span_len(span) == 0) return path;
     return HH__path_append(path, span.ptr, hh_span_len(span));
 }
@@ -1771,6 +1786,7 @@ HH__path_join_span(char* path, hh_span span) {
 #define ARR_LEN HH_ARR_LEN
 #define UNUSED HH_UNUSED
 #define FALLTHROUGH HH_FALLTHROUGH
+#define NODISCARD HH_NODISCARD
 #define CONCATENATE HH_CONCATENATE
 #define STRINGIFY HH_STRINGIFY
 #define STRINGIFY_BOOL HH_STRINGIFY_BOOL

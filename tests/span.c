@@ -91,18 +91,20 @@ test_path_join_span(void) {
     size_t drive = darrlen(path) - 2;
     (void) drive;
     char seg[] = "/usr/";
-    path_join_span(path, span_from(seg));
+    path = path_join_span(path, span_from(seg));
     ASSERT(strcmp(path + drive, "/usr") == 0 && strlen(path) + 1 == darrlen(path),
         "hh_path_join_span failed: path = \"%s\", len = %zu", path, darrlen(path));
     char lib[] = "lib";
-    path_join_span(path, span_from(lib));
+    path = path_join_span(path, span_from(lib));
     ASSERT(strcmp(path + drive, "/usr/lib") == 0 && strlen(path) + 1 == darrlen(path),
         "hh_path_join_span failed: path = \"%s\", len = %zu", path, darrlen(path));
-    path_join_span(path, (span) { 0 });
+    char empty[] = "";
+    path = path_join_span(path, span_from(empty));
     ASSERT(strcmp(path + drive, "/usr/lib") == 0 && strlen(path) + 1 == darrlen(path),
         "hh_path_join_span changed path on empty span: path = \"%s\"", path);
-    path_free(path);
-    path_join_span(path, span_from(lib));
+    path = path_join_span(path, (span) { 0 });
+    ASSERT(path == NULL, "hh_path_join_span returned non-NULL for a NULL span");
+    path = path_join_span(path, span_from(lib));
     ASSERT(path == NULL, "hh_path_join_span returned non-NULL for NULL path");
 }
 
