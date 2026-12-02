@@ -399,7 +399,7 @@ test_struct_keys(void) {
     hmapfree(blobs);
     char text[] = "one two three two one";
     span_entry* spans = NULL;
-    hmapconfig(spans, .key_f.hash = hash_span, .key_f.comp = comp_span);
+    hmapconfig(spans, .key_f.hash = span_hash, .key_f.comp = span_comp);
     span_t it = span(text);
     span_t tok;
     while(tok = span_next(&it, .delim = " "), tok.ptr != NULL) {
@@ -419,7 +419,7 @@ static void
 test_cstr_keys(void) {
     const char* keys[] = { "alpha", "beta", "gamma", "delta", "epsilon" };
     cstr_entry* map = NULL;
-    hmapconfig(map, .key_f.hash = hash_cstr, .key_f.comp = comp_cstr);
+    hmapconfig(map, .key_f.hash = cstr_hash, .key_f.comp = cstr_comp);
     for(size_t i = 0; i < ARR_LEN(keys); ++i) {
         cstr_entry* old = hmapinsert(map, &keys[i], heap_str(keys[i]));
         (void) old;
@@ -442,7 +442,7 @@ test_cstr_keys(void) {
     for(size_t i = 0; i < hmaplen(map); ++i) free(map[i].val);
     hmapfree(map);
     heap_entry* heap = NULL;
-    hmapconfig(heap, .key_f.hash = hash_cstr, .key_f.comp = comp_cstr);
+    hmapconfig(heap, .key_f.hash = cstr_hash, .key_f.comp = cstr_comp);
     for(int i = 0; i < 64; ++i) {
         char tmp[16];
         snprintf(tmp, sizeof(tmp), "key%d", i);
@@ -469,7 +469,7 @@ test_cstr_keys(void) {
     }
     hmapfree(heap);
     cstr_entry* nulls = NULL;
-    hmapconfig(nulls, .key_f.hash = hash_cstr, .key_f.comp = comp_cstr);
+    hmapconfig(nulls, .key_f.hash = cstr_hash, .key_f.comp = cstr_comp);
     const char* null_key = NULL;
     const char* empty_key = "";
     cstr_entry* null_old = hmapinsert(nulls, &null_key, NULL);

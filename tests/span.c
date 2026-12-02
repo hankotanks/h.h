@@ -76,12 +76,12 @@ test_comp(void) {
     (void) abc;
     span_t ab = { text, text + 2 };
     (void) ab;
-    ASSERT(comp_span(&empty, &empty, 0) == 0);
-    ASSERT(comp_span(&empty, &abc, 0) < 0);
-    ASSERT(comp_span(&abc, &empty, 0) > 0);
-    ASSERT(comp_span(&ab, &abc, 0) < 0);
-    ASSERT(comp_span(&abc, &abc, 0) == 0);
-    ASSERT(hash_span(&empty, 0) == hash_djb2(NULL, 0));
+    ASSERT(span_comp(&empty, &empty, 0) == 0);
+    ASSERT(span_comp(&empty, &abc, 0) < 0);
+    ASSERT(span_comp(&abc, &empty, 0) > 0);
+    ASSERT(span_comp(&ab, &abc, 0) < 0);
+    ASSERT(span_comp(&abc, &abc, 0) == 0);
+    ASSERT(span_hash(&empty, 0) == hash_djb2(NULL, 0));
 }
 
 static void

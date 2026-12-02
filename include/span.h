@@ -35,16 +35,16 @@ typedef struct {
 // creates a stack-allocated span from a null-terminated cstr
 // the span does NOT contain the null-terminator
 hh_span_t
-hh_span(char* contents);
+hh_span(char* str);
 
 // grabs the next token from the span
 #define hh_span_next(span, ...) HH__span_next_opt((span), (hh_span_opt) { __VA_ARGS__ })
 
 // for use in hh_hmap's .key_f.hash and .key_f.comp
 size_t 
-hh_hash_span(const void* ptr, size_t sz);
+hh_span_hash(const void* ptr, size_t sz);
 int
-hh_comp_span(const void* fst, const void* snd, size_t sz);
+hh_span_comp(const void* fst, const void* snd, size_t sz);
 
 // appends a span to an hh_path
 #define hh_path_join_span(path, elem) ((path) = HH__path_join_span((path), (elem)))
@@ -78,7 +78,6 @@ HH__path_join_span(char* path, hh_span_t span);
 
 #ifdef HH_IMPLEMENTATION
 // SECTION(IMPLEMENTATION)
-
 hh_span_t
 hh_span(char* str) {
     if(str == NULL) return (hh_span_t) {0};
@@ -143,14 +142,14 @@ HH__span_next_opt(hh_span_t* span, hh_span_opt opt) {
 }
 
 size_t 
-hh_hash_span(const void* ptr, size_t sz) {
+hh_span_hash(const void* ptr, size_t sz) {
     (void) sz;
     const hh_span_t* s = ptr;
     return hh_hash_djb2(s->ptr, hh_span_len(*s));
 }
 
 int
-hh_comp_span(const void* fst, const void* snd, size_t sz) {
+hh_span_comp(const void* fst, const void* snd, size_t sz) {
     (void) sz;
     const hh_span_t* span_fst = fst;
     const hh_span_t* span_snd = snd;
@@ -182,8 +181,8 @@ HH__path_join_span(char* path, hh_span_t span) {
 #define span_fmt_args hh_span_fmt_args
 #define span hh_span
 #define span_next hh_span_next
-#define hash_span hh_hash_span
-#define comp_span hh_comp_span
+#define span_hash hh_span_hash
+#define span_comp hh_span_comp
 #define path_join_span hh_path_join_span
 // SECTION(PREFIX, END)
 #endif // HH_APPLY_PREFIXES
