@@ -23,7 +23,7 @@ typedef struct { char tag; int id; short sub; } padded_key;
 typedef struct { padded_key key; int val; } padded_entry;
 typedef struct { unsigned char bytes[256]; } blob_key;
 typedef struct { blob_key key; size_t val; } blob_entry;
-typedef struct { span_t key; int val; } span_entry;
+typedef struct { span key; int val; } span_entry;
 typedef struct { const char* key; char* val; } cstr_entry;
 typedef struct { char* key; char* val; } heap_entry;
 typedef struct { double val; short key; } rev_entry;
@@ -106,7 +106,7 @@ static void
 fuzz_int(const char* name, hh_hmap_opt opt) {
     (void) name;
     int_entry* map = NULL;
-    hmapconfig(map, .key_f = opt.key_f, .reserve = opt.reserve, .bucket_count = opt.bucket_count);
+    hmapconfig(map, .fn = opt.fn, .reserve = opt.reserve, .bucket_count = opt.bucket_count);
     _Bool present[FUZZ_RANGE] = { 0 };
     int vals[FUZZ_RANGE] = { 0 };
     for(int op = 0; op < FUZZ_OPS; ++op) {
@@ -154,7 +154,7 @@ test_fuzz(void) {
     fuzz_int("one bucket", (hh_hmap_opt) { .bucket_count = 1 });
     fuzz_int("prime buckets", (hh_hmap_opt) { .bucket_count = 7, .reserve = 1 });
     fuzz_int("reserved", (hh_hmap_opt) { .reserve = 1000 });
-    fuzz_int("degenerate hash", (hh_hmap_opt) { .key_f.hash = hash_zero });
+    fuzz_int("degenerate hash", (hh_hmap_opt) { .fn.hash = hash_zero });
 }
 
 static void
@@ -346,7 +346,7 @@ test_struct_keys(void) {
     }
     hmapfree(zeroed);
     padded_entry* fieldwise = NULL;
-    hmapconfig(fieldwise, .key_f.hash = hash_padded, .key_f.comp = comp_padded);
+    hmapconfig(fieldwise, .fn.hash = hash_padded, .fn.comp = comp_padded);
     for(int i = 0; i < 100; ++i) {
         padded_key k;
         k.tag = (char) ('a' + i % 26);
@@ -399,18 +399,18 @@ test_struct_keys(void) {
     hmapfree(blobs);
     char text[] = "one two three two one";
     span_entry* spans = NULL;
-    hmapconfig(spans, .key_f.hash = span_hash, .key_f.comp = span_comp);
-    span_t it = span(text);
-    span_t tok;
+    hmapconfig(spans, .fn.hash = span_hash, .fn.comp = span_comp);
+    span it = span_from(text);
+    span tok;
     while(tok = span_next(&it, .delim = " "), tok.ptr != NULL) {
         size_t idx = hmapget(spans, &tok);
         if(idx == SIZE_MAX) (void) hmapinsert(spans, &tok, 1);
         else spans[idx].val++;
     }
     ASSERT(hmaplen(spans) == 3, "span keys wrong len: %zu", hmaplen(spans));
-    tok = span("one");
+    tok = span_from("one");
     ASSERT(spans[hmapget(spans, &tok)].val == 2);
-    tok = span("three");
+    tok = span_from("three");
     ASSERT(spans[hmapget(spans, &tok)].val == 1);
     hmapfree(spans);
 }
@@ -419,7 +419,7 @@ static void
 test_cstr_keys(void) {
     const char* keys[] = { "alpha", "beta", "gamma", "delta", "epsilon" };
     cstr_entry* map = NULL;
-    hmapconfig(map, .key_f.hash = cstr_hash, .key_f.comp = cstr_comp);
+    hmapconfig(map, .fn.hash = cstr_hash, .fn.comp = cstr_comp);
     for(size_t i = 0; i < ARR_LEN(keys); ++i) {
         cstr_entry* old = hmapinsert(map, &keys[i], heap_str(keys[i]));
         (void) old;
@@ -442,7 +442,7 @@ test_cstr_keys(void) {
     for(size_t i = 0; i < hmaplen(map); ++i) free(map[i].val);
     hmapfree(map);
     heap_entry* heap = NULL;
-    hmapconfig(heap, .key_f.hash = cstr_hash, .key_f.comp = cstr_comp);
+    hmapconfig(heap, .fn.hash = cstr_hash, .fn.comp = cstr_comp);
     for(int i = 0; i < 64; ++i) {
         char tmp[16];
         snprintf(tmp, sizeof(tmp), "key%d", i);
@@ -469,7 +469,7 @@ test_cstr_keys(void) {
     }
     hmapfree(heap);
     cstr_entry* nulls = NULL;
-    hmapconfig(nulls, .key_f.hash = cstr_hash, .key_f.comp = cstr_comp);
+    hmapconfig(nulls, .fn.hash = cstr_hash, .fn.comp = cstr_comp);
     const char* null_key = NULL;
     const char* empty_key = "";
     cstr_entry* null_old = hmapinsert(nulls, &null_key, NULL);

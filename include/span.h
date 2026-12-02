@@ -4,12 +4,12 @@
 #include "core.h"
 
 // SECTION(HEADER)
-// hh_span_t is a string-view interface
+// hh_span is a string-view interface
 // intended for parsing
 typedef struct {
     char* ptr;
     char* end;
-} hh_span_t;
+} hh_span;
 
 // options for the hh_span_next family of functions/macros
 // delim: the separator sequence used to split tokens
@@ -31,17 +31,17 @@ typedef struct {
 #define hh_span_fmt "%.*s"
 #define hh_span_fmt_args(span) ((int) hh_span_len(span)), ((span).ptr)
 
-// TODO: consider implementing a const version of hh_span_t
+// TODO: consider implementing a const version of hh_span
 // creates a stack-allocated span from a null-terminated cstr
 // the span does NOT contain the null-terminator
-hh_span_t
-hh_span(char* str);
+hh_span
+hh_span_from(char* str);
 
 // grabs the next token from the span
 #define hh_span_next(span, ...) HH__span_next_opt((span), (hh_span_opt) { __VA_ARGS__ })
 
 // for use in hh_hmap's .key_f.hash and .key_f.comp
-size_t 
+size_t
 hh_span_hash(const void* ptr, size_t sz);
 int
 hh_span_comp(const void* fst, const void* snd, size_t sz);
@@ -68,29 +68,29 @@ hh_span_comp(const void* fst, const void* snd, size_t sz);
 
 // SECTION(HEADER_PRIVATE)
 size_t
-HH__span_matches(hh_span_t* span, hh_span_opt opt);
-hh_span_t
-HH__span_next_opt(hh_span_t* span, hh_span_opt opt);
+HH__span_matches(hh_span* span, hh_span_opt opt);
+hh_span
+HH__span_next_opt(hh_span* span, hh_span_opt opt);
 
 char*
-HH__path_join_span(char* path, hh_span_t span);
+HH__path_join_span(char* path, hh_span span);
 // SECTION(HEADER_PRIVATE, END)
 
 #ifdef HH_IMPLEMENTATION
 // SECTION(IMPLEMENTATION)
-hh_span_t
-hh_span(char* str) {
-    if(str == NULL) return (hh_span_t) {0};
-    return (hh_span_t) { .ptr = str, .end = str + strlen(str) };
+hh_span
+hh_span_from(char* str) {
+    if(str == NULL) return (hh_span) {0};
+    return (hh_span) { .ptr = str, .end = str + strlen(str) };
 }
 
 size_t
-HH__span_matches(hh_span_t* span, hh_span_opt opt) {
+HH__span_matches(hh_span* span, hh_span_opt opt) {
     if(span->ptr == span->end) return SIZE_MAX;
     if(opt.eol && span->ptr[0] == '\n') return 1;
     if(opt.delim == NULL) return 0;
     if(opt.delim_as_set) {
-        return (span->ptr[0] != '\0' && strchr(opt.delim, span->ptr[0]) != 0);
+        return (span->ptr[0] != '\0' && strchr(opt.delim, span->ptr[0]) != NULL);
     } else {
         size_t count;
         count = strlen(opt.delim);
@@ -101,13 +101,13 @@ HH__span_matches(hh_span_t* span, hh_span_opt opt) {
 
 static inline _Bool
 HH__span_is_whitespace(const char* whitespace, char ch) {
-    return ch != '\0' && strchr(whitespace, ch) != 0;
+    return ch != '\0' && strchr(whitespace, ch) != NULL;
 }
 
-hh_span_t
-HH__span_next_opt(hh_span_t* span, hh_span_opt opt) {
+hh_span
+HH__span_next_opt(hh_span* span, hh_span_opt opt) {
     const char* whitespace = opt.eol ? " \t\r" : " \t\r\n";
-    hh_span_t temp = { .end = span->end };
+    hh_span temp = { .end = span->end };
     if(span->ptr == span->end) return temp;
     if(opt.trim) {
         while(span->ptr < span->end && HH__span_is_whitespace(whitespace, span->ptr[0])) ++(span->ptr);
@@ -141,18 +141,18 @@ HH__span_next_opt(hh_span_t* span, hh_span_opt opt) {
     return temp;
 }
 
-size_t 
+size_t
 hh_span_hash(const void* ptr, size_t sz) {
     (void) sz;
-    const hh_span_t* s = ptr;
+    const hh_span* s = ptr;
     return hh_hash_djb2(s->ptr, hh_span_len(*s));
 }
 
 int
 hh_span_comp(const void* fst, const void* snd, size_t sz) {
     (void) sz;
-    const hh_span_t* span_fst = fst;
-    const hh_span_t* span_snd = snd;
+    const hh_span* span_fst = fst;
+    const hh_span* span_snd = snd;
     size_t len_fst = hh_span_len(*span_fst);
     size_t len_snd = hh_span_len(*span_snd);
     int ret = (len_fst == 0 || len_snd == 0) ? 0 : memcmp(span_fst->ptr, span_snd->ptr, HH_MIN(len_fst, len_snd));
@@ -161,7 +161,7 @@ hh_span_comp(const void* fst, const void* snd, size_t sz) {
 }
 
 char*
-HH__path_join_span(char* path, hh_span_t span) {
+HH__path_join_span(char* path, hh_span span) {
     if(path == NULL) return NULL;
     if(hh_span_len(span) == 0) return path;
     return HH__path_append(path, span.ptr, hh_span_len(span));
@@ -174,16 +174,16 @@ HH__path_join_span(char* path, hh_span_t span) {
 #define HH__APPLY_PREFIXES
 #ifndef HH_APPLY_PREFIXES
 // SECTION(PREFIX)
-#define span_t hh_span_t
+#define span hh_span
 #define span_opt hh_span_opt
 #define span_len hh_span_len
 #define span_fmt hh_span_fmt
 #define span_fmt_args hh_span_fmt_args
-#define span hh_span
+#define span_from hh_span_from
 #define span_next hh_span_next
 #define span_hash hh_span_hash
 #define span_comp hh_span_comp
 #define path_join_span hh_path_join_span
 // SECTION(PREFIX, END)
-#endif // HH_APPLY_PREFIXES
+#endif // not HH_APPLY_PREFIXES
 #endif // not HH__APPLY_PREFIXES

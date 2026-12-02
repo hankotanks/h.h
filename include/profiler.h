@@ -8,24 +8,24 @@
 typedef struct {
     double mean;
     size_t count;
-} hh_bench_t;
+} hh_bench;
 
 // add a data point to the benchmark
 void
-hh_bench_update(hh_bench_t* bench, double entry);
+hh_bench_update(hh_bench* bench, double entry);
 
 // struct representing a profiler
-typedef struct HH__profiler_t hh_profiler_t;
+typedef struct HH__profiler hh_profiler;
 
 // create a new profiler, these can be nested
 void
-hh_profiler_start(hh_profiler_t* profiler, const char* name, hh_profiler_t* parent);
-// child profilers report their results to the parent, 
-// the root profile print their statistics
+hh_profiler_start(hh_profiler* profiler, const char* name, hh_profiler* parent);
+// child profilers report their results to the parent,
+// the root profiler prints their statistics
 void
-hh_profiler_end(hh_profiler_t* profiler);
+hh_profiler_end(hh_profiler* profiler);
 
-// macros to avoid tracking hh_profiler_t variables
+// macros to avoid tracking hh_profiler variables
 // just supply a name for the benchmark and optionally the name of the parent, i.e.
 // HH_PROFILE(main);
 // ...
@@ -55,24 +55,24 @@ hh_profiler_end(hh_profiler_t* profiler);
 //
 
 // SECTION(HEADER_PRIVATE)
-struct HH__profiler_t {
+struct HH__profiler {
     const char* name;
-    hh_stopwatch_t stopwatch;
-    hh_profiler_t* root;
+    hh_stopwatch stopwatch;
+    hh_profiler* root;
     union {
         struct {
-            struct { const char* key; hh_bench_t val; size_t off; }* inner;
+            struct { const char* key; hh_bench val; size_t off; }* inner;
             char* keys;
-            const hh_profiler_t* latest;
+            const hh_profiler* latest;
         } stats;
-        hh_profiler_t* parent;
+        hh_profiler* parent;
     } inner;
 };
 
 #define HH__PROFILE1(name) NULL
 #define HH__PROFILE2(name, parent) & HH__profiler_##parent
 #define HH__PROFILE(...) \
-    hh_profiler_t HH__PROFILE_VARIABLE(__VA_ARGS__); \
+    hh_profiler HH__PROFILE_VARIABLE(__VA_ARGS__); \
     hh_profiler_start(&HH__PROFILE_VARIABLE(__VA_ARGS__), HH_STRINGIFY(HH__PROFILE_NAME(__VA_ARGS__)), HH_CONCATENATE(HH__PROFILE, HH_ARGS_LENGTH(__VA_ARGS__))(__VA_ARGS__))
 
 #define HH__PROFILE_NAME1(name) name
@@ -87,13 +87,13 @@ struct HH__profiler_t {
 #ifdef HH_IMPLEMENTATION
 // SECTION(IMPLEMENTATION)
 void
-hh_bench_update(hh_bench_t* bench, double entry) {
+hh_bench_update(hh_bench* bench, double entry) {
     bench->count++;
-    bench->mean += (entry - bench->mean) / (double) bench->count; 
+    bench->mean += (entry - bench->mean) / (double) bench->count;
 }
 
-void 
-hh_profiler_start(hh_profiler_t* profiler, const char* name, hh_profiler_t* parent) {
+void
+hh_profiler_start(hh_profiler* profiler, const char* name, hh_profiler* parent) {
     HH_ASSERT_INVARIANT(name != NULL);
     HH_ASSERT_INVARIANT(strlen(name) > 0);
     profiler->name = name;
@@ -101,14 +101,14 @@ hh_profiler_start(hh_profiler_t* profiler, const char* name, hh_profiler_t* pare
     profiler->root = (parent == NULL) ? NULL : ((parent->root == NULL) ? parent : parent->root);
     if(profiler->root == NULL) {
         profiler->inner.stats.inner = NULL;
-        hh_hmapconfig(profiler->inner.stats.inner, .key_f = {
+        hh_hmapconfig(profiler->inner.stats.inner, .fn = {
                 .hash = hh_cstr_hash,
                 .comp = hh_cstr_comp
             });
         profiler->inner.stats.keys = NULL;
         profiler->inner.stats.latest = profiler;
     } else {
-        HH_ASSERT(profiler->root->inner.stats.latest == parent, 
+        HH_ASSERT(profiler->root->inner.stats.latest == parent,
             "Profiler '%s' is improperly nested or an hh_profiler_end call was forgotten", name);
         profiler->root->inner.stats.latest = profiler;
         profiler->inner.parent = parent;
@@ -116,7 +116,7 @@ hh_profiler_start(hh_profiler_t* profiler, const char* name, hh_profiler_t* pare
 }
 
 static inline void
-HH__profiler_full_name(const hh_profiler_t* profiler) {
+HH__profiler_full_name(const hh_profiler* profiler) {
     HH_ASSERT_INVARIANT(profiler != NULL);
     if(profiler->root != NULL) {
         HH__profiler_full_name(profiler->inner.parent);
@@ -128,7 +128,7 @@ HH__profiler_full_name(const hh_profiler_t* profiler) {
 }
 
 void
-hh_profiler_end(hh_profiler_t* profiler) {
+hh_profiler_end(hh_profiler* profiler) {
     HH_ASSERT_INVARIANT(profiler != NULL);
     HH_ASSERT_INVARIANT(profiler->name != NULL);
     double elapsed = hh_stopwatch_duration(profiler->stopwatch);
@@ -137,11 +137,11 @@ hh_profiler_end(hh_profiler_t* profiler) {
         HH_DBG_BLOCK {
             HH_LOG_APPEND("Results from \"%s\" profiler...\n", profiler->name);
             HH_LOG_APPEND("  %s: %.2lfms [1 sample]\n", profiler->name, elapsed);
-            hh_bench_t bench;
+            hh_bench bench;
             for(size_t i = 0; i < hh_hmaplen(profiler->inner.stats.inner); ++i) {
                 bench = profiler->inner.stats.inner[i].val;
-                HH_LOG_APPEND("  %s: %.2lfms [%zu sample%s]\n", 
-                    profiler->inner.stats.inner[i].key, 
+                HH_LOG_APPEND("  %s: %.2lfms [%zu sample%s]\n",
+                    profiler->inner.stats.inner[i].key,
                     bench.mean, bench.count, bench.count == 1 ? "" : "s");
             }
             (void) bench;
@@ -150,11 +150,11 @@ hh_profiler_end(hh_profiler_t* profiler) {
         hh_darrfree(profiler->inner.stats.keys);
     } else {
         // find the root profiler
-        hh_profiler_t* root = profiler->root;
+        hh_profiler* root = profiler->root;
         // construct the current profiler's full name
         size_t offset = hh_darrlen(root->inner.stats.keys);
         size_t cap = hh_darrcap(root->inner.stats.keys);
-        // NOTE: this is done under the assumption that hh_darrputstr 
+        // NOTE: this is done under the assumption that hh_darrputstr
         // only strips one instance of '\0' at the end of the string
         hh_darrput(root->inner.stats.keys, '\0');
         HH__profiler_full_name(profiler);
@@ -169,7 +169,7 @@ hh_profiler_end(hh_profiler_t* profiler) {
         size_t idx = hh_hmapget(root->inner.stats.inner, &key);
         if(idx == SIZE_MAX) {
             // insert the first data point for this profiler
-            hh_bench_t bench = { .mean = elapsed, .count = 1 };
+            hh_bench bench = { .mean = elapsed, .count = 1 };
             hh_hmapinsert(root->inner.stats.inner, &key, bench);
             root->inner.stats.inner[hh_hmaplen(root->inner.stats.inner) - 1].off = offset;
         } else {
@@ -190,13 +190,13 @@ hh_profiler_end(hh_profiler_t* profiler) {
 #define HH__APPLY_PREFIXES
 #ifndef HH_APPLY_PREFIXES
 // SECTION(PREFIX)
-#define bench_t hh_bench_t
+#define bench hh_bench
 #define bench_update hh_bench_update
-#define profiler_t hh_profiler_t
+#define profiler hh_profiler
 #define profiler_start hh_profiler_start
 #define profiler_end hh_profiler_end
 #define PROFILE HH_PROFILE
 #define PROFILE_END HH_PROFILE_END
 // SECTION(PREFIX, END)
-#endif // HH_APPLY_PREFIXES
+#endif // not HH_APPLY_PREFIXES
 #endif // not HH__APPLY_PREFIXES

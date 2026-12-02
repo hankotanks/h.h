@@ -31,14 +31,21 @@ expect_resolve(const char* raw, const char* rel, const char* what) {
     char expected[8192];
     if(rel != NULL) snprintf(expected, sizeof(expected), "%s%s%s", base, (rel[0] == '\0') ? "" : "/", rel);
     char* path = path_alloc(raw);
-    path_resolve(path);
-    expect_path(path, (rel == NULL) ? NULL : expected, what);
-    if(path != NULL) {
+    char* before = NULL;
+    (void) darrputstr(before, path);
+    char* got = path_resolve(path);
+    expect_path(got, (rel == NULL) ? NULL : expected, what);
+    (void) got;
+    if(rel == NULL) {
+        expect_path(path, before, "hh_path_resolve changed the path on failure");
+    } else {
+        ASSERT(got == path, "%s: hh_path_resolve did not return the path", what);
         char* again = path_alloc(path);
         path_resolve(again);
         expect_path(again, expected, "hh_path_resolve is not idempotent");
         path_free(again);
     }
+    darrfree(before);
     path_free(path);
 }
 
@@ -369,7 +376,7 @@ test_aliasing(void) {
         ASSERT(strcmp(path, expected) == 0 && strlen(path) + 1 == darrlen(path),
             "hh_path_join with self-aliased element failed: path = \"%s\"", path);
     }
-    span_t self = { .ptr = path + 1, .end = path + 4 };
+    span self = { .ptr = path + 1, .end = path + 4 };
     path_join_span(path, self);
     strcat(expected, "/tmp");
     ASSERT(strcmp(path, expected) == 0 && strlen(path) + 1 == darrlen(path),

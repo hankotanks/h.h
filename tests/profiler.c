@@ -7,7 +7,7 @@
 static void
 test_many_children(void) {
     char names[CHILD_COUNT][48];
-    hh_profiler_t children[CHILD_COUNT];
+    hh_profiler children[CHILD_COUNT];
     PROFILE(many);
     for(int round = 0; round < 2; ++round) {
         for(int i = 0; i < CHILD_COUNT; ++i) {
