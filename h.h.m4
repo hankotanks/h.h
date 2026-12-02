@@ -7,7 +7,7 @@ define(<%SECTION%>, <%ifelse($#,0,<%errprint(<%ERROR: must provide section name\
 define(<%include_header%>,<%esyscmd(<%sed "s|^//\s*SECTION(|SECTION(|" $1%>)%>)dnl
 divert(-1)dnl
 include_header(include/core.h)
-ifdef(<%components%>, <%include_header(patsubst(components, <%\w+%>, <%include/\&.h%>))%>, <%esyscmd(<%for f in include/[!core]*.h; do echo "include_header($f)"; done 2>/dev/null%>)%>)
+ifdef(<%components%>, <%include_header(patsubst(components, <%\w+%>, <%include/\&.h%>))%>, <%esyscmd(<%for f in include/*.h; do [ "$f" = include/core.h ] || echo "include_header($f)"; done 2>/dev/null%>)%>)
 divert(0)dnl
 #ifndef HH__
 #define HH__

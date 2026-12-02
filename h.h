@@ -1868,8 +1868,12 @@ HH__path_join_span(char* path, hh_span_t span) {
 #define MSG_BLOCK HH_MSG_BLOCK
 #define ERR_BLOCK HH_ERR_BLOCK
 #define LOG_APPEND HH_LOG_APPEND
+#ifndef MAX
 #define MAX HH_MAX
+#endif // not MAX
+#ifndef MIN
 #define MIN HH_MIN
+#endif // not MIN
 #define ARR_LEN HH_ARR_LEN
 #define UNUSED HH_UNUSED
 #define FALLTHROUGH HH_FALLTHROUGH
