@@ -67,6 +67,8 @@ hh_comp_span(const void* fst, const void* snd, size_t sz);
 //
 
 // SECTION(HEADER_PRIVATE)
+size_t
+HH__span_matches(hh_span_t* span, hh_span_opt opt);
 hh_span_t
 HH__span_next_opt(hh_span_t* span, hh_span_opt opt);
 
@@ -89,13 +91,18 @@ HH__span_matches(hh_span_t* span, hh_span_opt opt) {
     if(opt.eol && span->ptr[0] == '\n') return 1;
     if(opt.delim == NULL) return 0;
     if(opt.delim_as_set) {
-        return (strchr(opt.delim, span->ptr[0]) != 0);
+        return (span->ptr[0] != '\0' && strchr(opt.delim, span->ptr[0]) != 0);
     } else {
         size_t count;
         count = strlen(opt.delim);
-        if(span->ptr + count > span->end) return 0;
+        if(count > (size_t) (span->end - span->ptr)) return 0;
         return (strncmp(span->ptr, opt.delim, count) == 0) ? count : 0;
     }
+}
+
+static inline _Bool
+HH__span_is_whitespace(const char* whitespace, char ch) {
+    return ch != '\0' && strchr(whitespace, ch) != 0;
 }
 
 hh_span_t
@@ -104,7 +111,7 @@ HH__span_next_opt(hh_span_t* span, hh_span_opt opt) {
     hh_span_t temp = { .end = span->end };
     if(span->ptr == span->end) return temp;
     if(opt.trim) {
-        while(strchr(whitespace, span->ptr[0]) != 0) ++(span->ptr);
+        while(span->ptr < span->end && HH__span_is_whitespace(whitespace, span->ptr[0])) ++(span->ptr);
     }
     size_t count;
     for(char* cur = span->ptr, *adv; cur <= span->end; ++cur) {
@@ -112,9 +119,7 @@ HH__span_next_opt(hh_span_t* span, hh_span_opt opt) {
         count = HH__span_matches(&temp, opt);
         if(count == SIZE_MAX) {
             if(opt.trim) {
-                --cur;
-                while(cur > span->ptr && strchr(whitespace, cur[0]) != 0) --cur;
-                ++cur;
+                while(cur > span->ptr && HH__span_is_whitespace(whitespace, cur[-1])) --cur;
             }
             temp.ptr = span->ptr;
             temp.end = cur;
@@ -124,10 +129,8 @@ HH__span_next_opt(hh_span_t* span, hh_span_opt opt) {
         if(count > 0) {
             adv = cur + count;
             if(opt.trim) {
-                --cur;
-                while(cur > span->ptr && strchr(whitespace, cur[0]) != 0) --cur;
-                ++cur;
-                while(adv < span->end && strchr(whitespace, adv[0]) != 0) ++adv;
+                while(cur > span->ptr && HH__span_is_whitespace(whitespace, cur[-1])) --cur;
+                while(adv < span->end && HH__span_is_whitespace(whitespace, adv[0])) ++adv;
             }
             temp.ptr = span->ptr;
             temp.end = cur;
@@ -153,25 +156,16 @@ hh_comp_span(const void* fst, const void* snd, size_t sz) {
     const hh_span_t* span_snd = snd;
     size_t len_fst = hh_span_len(*span_fst);
     size_t len_snd = hh_span_len(*span_snd);
-    int ret = memcmp(span_fst->ptr, span_snd->ptr, HH_MIN(len_fst, len_snd));
+    int ret = (len_fst == 0 || len_snd == 0) ? 0 : memcmp(span_fst->ptr, span_snd->ptr, HH_MIN(len_fst, len_snd));
     if(ret != 0) return ret;
     return (len_fst > len_snd) - (len_fst < len_snd);
 }
 
 char*
 HH__path_join_span(char* path, hh_span_t span) {
+    if(path == NULL) return NULL;
     if(hh_span_len(span) == 0) return path;
-    if(span.ptr[0] == '/' || span.ptr[0] == '\\') ++(span.ptr);
-    if(hh_span_len(span) == 0) return path;
-    (void) hh_darrpop(path);
-    if(hh_darrlast(path) != '/') hh_darrput(path, '/');
-    while(span.ptr != span.end) {
-        hh_darrput(path, span.ptr[0]);
-        span.ptr++;
-    }
-    if(hh_darrlen(path) > 2 && hh_darrlast(path) == '/') (void) hh_darrpop(path);
-    hh_darrput(path, '\0');
-    return path;
+    return HH__path_append(path, span.ptr, hh_span_len(span));
 }
 // SECTION(IMPLEMENTATION, END)
 #endif // HH_IMPLEMENTATION

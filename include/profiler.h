@@ -56,11 +56,11 @@ hh_profiler_end(hh_profiler_t* profiler);
 // SECTION(HEADER_PRIVATE)
 struct HH__profiler_t {
     const char* name;
-    hh_timer_t timer;
+    hh_stopwatch_t stopwatch;
     hh_profiler_t* root;
     union {
         struct {
-            struct { const char* key;  hh_bench_t val; }* inner;
+            struct { const char* key; hh_bench_t val; size_t off; }* inner;
             char* keys;
             const hh_profiler_t* latest;
         } stats;
@@ -96,9 +96,10 @@ hh_profiler_start(hh_profiler_t* profiler, const char* name, hh_profiler_t* pare
     HH_ASSERT_INVARIANT(name != NULL);
     HH_ASSERT_INVARIANT(strlen(name) > 0);
     profiler->name = name;
-    profiler->timer = hh_timer_start(),
+    profiler->stopwatch = hh_stopwatch_start();
     profiler->root = (parent == NULL) ? NULL : ((parent->root == NULL) ? parent : parent->root);
     if(profiler->root == NULL) {
+        profiler->inner.stats.inner = NULL;
         hh_hmapconfig(profiler->inner.stats.inner, .key_f = {
                 .hash = hh_hash_cstr,
                 .comp = hh_comp_cstr
@@ -129,7 +130,7 @@ void
 hh_profiler_end(hh_profiler_t* profiler) {
     HH_ASSERT_INVARIANT(profiler != NULL);
     HH_ASSERT_INVARIANT(profiler->name != NULL);
-    double elapsed = hh_timer_duration(profiler->timer);
+    double elapsed = hh_stopwatch_duration(profiler->stopwatch);
     if(profiler->root == NULL) {
         // dump results
         HH_DBG_BLOCK {
@@ -151,10 +152,17 @@ hh_profiler_end(hh_profiler_t* profiler) {
         hh_profiler_t* root = profiler->root;
         // construct the current profiler's full name
         size_t offset = hh_darrlen(root->inner.stats.keys);
+        size_t cap = hh_darrcap(root->inner.stats.keys);
         // NOTE: this is done under the assumption that hh_darrputstr 
         // only strips one instance of '\0' at the end of the string
         hh_darrput(root->inner.stats.keys, '\0');
         HH__profiler_full_name(profiler);
+        // keys point into the name buffer, so rebase them if it moved
+        if(cap != hh_darrcap(root->inner.stats.keys)) {
+            for(size_t i = 0; i < hh_hmaplen(root->inner.stats.inner); ++i) {
+                root->inner.stats.inner[i].key = root->inner.stats.keys + root->inner.stats.inner[i].off;
+            }
+        }
         const char* key = root->inner.stats.keys + offset;
         // check if it's the first iteration
         size_t idx = hh_hmapget(root->inner.stats.inner, &key);
@@ -162,6 +170,7 @@ hh_profiler_end(hh_profiler_t* profiler) {
             // insert the first data point for this profiler
             hh_bench_t bench = { .mean = elapsed, .count = 1 };
             hh_hmapinsert(root->inner.stats.inner, &key, bench);
+            root->inner.stats.inner[hh_hmaplen(root->inner.stats.inner) - 1].off = offset;
         } else {
             // the key already exists, so remove the one we constructed
             hh_darrheader(root->inner.stats.keys)->len = offset;

@@ -10,6 +10,9 @@
 #endif // _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #else
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif // not _WIN32_WINNT
 #ifdef __MINGW32__
 #ifndef __USE_MINGW_ANSI_STDIO
 #define __USE_MINGW_ANSI_STDIO
@@ -22,9 +25,7 @@
 #include <stdint.h>
 #include <assert.h>
 
-#ifdef _WIN32
-#include <winnt.h>
-#else // _WIN32
+#ifndef _WIN32
 #include <sys/time.h>
 #endif // not _WIN32
 
@@ -44,75 +45,51 @@ hh_log_stream_get(int level);
 
 // all logging functions have the same behavior as printf,
 // HH_ERR logs to stderr instead of stdout
-#ifdef HH_LOG
-#if HH_LOG >= HH_LOG_DBG
+// the block logging functions allow building a log message incrementally,
+// useful for printing arrays, etc.
+// within the block, HH_LOG_APPEND extends the log
+// the log statement produced is automatically newline-terminated 
+#if defined(HH_LOG) && HH_LOG >= HH_LOG_DBG
 #define HH_DBG(...) do { \
     fprintf(hh_log_stream_get(HH_LOG_DBG), "DEBUG [%s:%d]: ", __FILE__, __LINE__); \
     fprintf(hh_log_stream_get(HH_LOG_DBG), __VA_ARGS__); \
     fputc('\n', hh_log_stream_get(HH_LOG_DBG)); \
 } while(0)
+#define HH_DBG_BLOCK HH_LOG_BLOCK(hh_log_stream_get(HH_LOG_DBG), "DEBUG")
 #else // HH_LOG >= HH_LOG_DBG
 #define HH_DBG(...)
+#define HH_DBG_BLOCK HH__LOG_BLOCK_OFF
 #endif // HH_LOG < HH_LOG_DBG
-#if HH_LOG >= HH_LOG_MSG
+#if defined(HH_LOG) && HH_LOG >= HH_LOG_MSG
 #define HH_MSG(...) do { \
     fprintf(hh_log_stream_get(HH_LOG_MSG), "INFO [%s:%d]: ", __FILE__, __LINE__); \
     fprintf(hh_log_stream_get(HH_LOG_MSG), __VA_ARGS__); \
     fputc('\n', hh_log_stream_get(HH_LOG_MSG)); \
 } while(0)
+#define HH_MSG_BLOCK HH_LOG_BLOCK(hh_log_stream_get(HH_LOG_MSG), "INFO")
 #else // HH_LOG >= HH_LOG_MSG
 #define HH_MSG(...)
+#define HH_MSG_BLOCK HH__LOG_BLOCK_OFF
 #endif // HH_LOG < HH_LOG_MSG
-#if HH_LOG >= HH_LOG_ERR
+#if defined(HH_LOG) && HH_LOG >= HH_LOG_ERR
 #define HH_ERR(...) do { \
     fprintf(hh_log_stream_get(HH_LOG_ERR), "ERROR [%s:%d]: ", __FILE__, __LINE__); \
     fprintf(hh_log_stream_get(HH_LOG_ERR), __VA_ARGS__); \
     fputc('\n', hh_log_stream_get(HH_LOG_ERR)); \
 } while(0)
+#define HH_ERR_BLOCK HH_LOG_BLOCK(hh_log_stream_get(HH_LOG_ERR), "ERROR")
 #else // HH_LOG >= HH_LOG_ERR
 #define HH_ERR(...)
+#define HH_ERR_BLOCK HH__LOG_BLOCK_OFF
 #endif // HH_LOG < HH_LOG_ERR
-#else // HH_LOG
-#define HH_DBG(...)
-#define HH_MSG(...)
-#define HH_ERR(...)
-#endif // not HH_LOG
-
-// the block logging functions allow building a log message incrementally,
-// useful for printing arrays, etc.
-// within the block, HH_LOG_APPEND extends the log
-// the log statement produced is automatically newline-terminated 
-#ifdef HH_LOG
-#if HH_LOG >= HH_LOG_DBG
-#define HH_DBG_BLOCK HH_LOG_BLOCK(hh_log_stream_get(HH_LOG_DBG), "DEBUG")
-#else
-#define HH_DBG_BLOCK if(0)
-#endif // HH_DBG
-#if HH_LOG >= HH_LOG_MSG
-#define HH_MSG_BLOCK HH_LOG_BLOCK(hh_log_stream_get(HH_LOG_MSG), "INFO")
-#else
-#define HH_MSG_BLOCK if(0)
-#endif // HH_MSG
-#if HH_LOG >= HH_LOG_ERR
-#define HH_ERR_BLOCK HH_LOG_BLOCK(hh_log_stream_get(HH_LOG_ERR), "ERROR")
-#else
-#define HH_ERR_BLOCK if(0)
-#endif // HH_ERR
 #define HH_LOG_APPEND(...) fprintf((FILE*) HH_LOG_BLOCK_stream, __VA_ARGS__)
-#else
-#define HH_DBG_BLOCK if(0)
-#define HH_MSG_BLOCK if(0)
-#define HH_ERR_BLOCK if(0)
-#define HH_LOG_APPEND(...) {}
-#undef HH_LOG_BLOCK
-#endif // HH_LOG
 
 // min and max
 #define HH_MAX(x, y) (((x) > (y)) ? (x) : (y))
 #define HH_MIN(x, y) (((x) < (y)) ? (x) : (y))
 
 // array length (ONLY for stack-allocated arrays)
-#define HH_ARR_LEN(arr) (((arr) == NULL) ? 0 : (sizeof(arr) / sizeof((arr)[0])))
+#define HH_ARR_LEN(arr) (sizeof(arr) / sizeof((arr)[0]))
 
 // useful attributes for function declarations
 #if defined(__GNUC__) || defined(__clang__)
@@ -161,7 +138,7 @@ typedef union {
 // accepts a function pointer and returns hh_fp_wrap_t
 #define hh_fp_wrap(fp) ((hh_fp_wrap_t) { ._fp = (void(*)(void)) (fp) })
 // accepts hh_fp_wrap_t* and returns a function pointer specified by fp_type
-#define hh_fp_unwrap(fp_wrap, fp_type) ((fp_type) (fp_wrap ? (((hh_fp_wrap_t*) (fp_wrap))->_fp) : NULL))
+#define hh_fp_unwrap(fp_wrap, fp_type) ((fp_type) ((fp_wrap) ? (((hh_fp_wrap_t*) (fp_wrap))->_fp) : NULL))
 
 // returns the number of arguments in __VA_ARGS__
 // original source: https://groups.google.com/g/comp.std.c/c/d-6Mj5Lko_s?pli=1
@@ -187,48 +164,48 @@ typedef union {
 
 #define hh_darrclear(arr)           (((arr) == NULL) ? 0 : (hh_darrheader(arr)->len = 0))
 #define hh_darrfree(arr)            ((void) (((arr) == NULL) ? (void) 0 : free(hh_darrheader(arr))), (arr) = NULL)
-#define hh_darrlast(arr)            ((arr)[hh_darrheader(arr)->len - 1])
+#define hh_darrlast(arr)            ((arr)[(assert(hh_darrlen(arr) > 0), hh_darrheader(arr)->len - 1)])
 #define hh_darrput(arr, val)        ((void) hh_darrgrow(arr, 1), (arr)[(hh_darrheader(arr)->len)++] = (val))
-#define hh_darrputstr(arr, str)     (HH__darrputstr((void**) &(arr), (str)))
-#define hh_darrputstrn(arr, str, n) (HH__darrputstrn((void**) &(arr), (str), (n)))
-#define hh_darrpop(arr)             ((arr)[--(hh_darrheader(arr)->len)])
+#define hh_darrputstr(arr, str)     ((void) sizeof(char[(sizeof(*(arr)) == 1) ? 1 : -1]), \
+    HH__darrputstr((void**) &(arr), (str)))
+#define hh_darrputstrn(arr, str, n) ((void) sizeof(char[(sizeof(*(arr)) == 1) ? 1 : -1]), \
+    HH__darrputstrn((void**) &(arr), (str), (n)))
+#define hh_darrpop(arr)             ((arr)[(assert(hh_darrlen(arr) > 0), --(hh_darrheader(arr)->len))])
 #define hh_darradd(arr, n)          (HH__darraddn((void**) &(arr), (n), sizeof *(arr)))
 #define hh_darrlen(arr)             (((arr) == NULL) ? 0 : hh_darrheader(arr)->len)
 #define hh_darrcap(arr)             (((arr) == NULL) ? 0 : hh_darrheader(arr)->cap)
 #define hh_darrswap(arr, i, j)      (HH__darrswap((arr), (i), (j)))
 #define hh_darrswapdel(arr, i)      (HH__darrswap((arr), (i), hh_darrlen(arr) - 1), hh_darrpop(arr))
 
-// type representing a memory arena
-typedef struct HH__arena hh_arena;
-
-// allocates memory within an arena
-// assumes 0-initialization
-// any size is valid, even if it is >= HH_ARENA_DEFAULT_SIZE
-void*
-hh_arena_alloc(hh_arena* arena, size_t sz);
-// free the given memory arena
-// does not free(arena), it must be freed separately if it was heap-allocated
-void
-hh_arena_free(hh_arena* arena);
-
 // hh_path_alloc
 // [in const] raw: a cstr representing a raw path
-// return: heap-allocated dynamic array containing the normalized path
+// return: heap-allocated dynamic array containing the normalized path, NULL on failure
 // This function creates a normalized path where...
-// * relative paths are made absolute
-// * backslashes "\\" are converted to forward slashes "/"
-// * (WINDOWS ONLY) volume names are capitalized "c:" -> "C:"
-// * final slashes are stripped
+// * relative paths are made absolute using the current working directory
+// * components are separated by a single "/" and final slashes are stripped
+// * "." components are removed, ".." components are kept verbatim
+// * (WINDOWS ONLY) backslashes "\\" are also separators and volume names are capitalized "c:" -> "C:"
+// * (WINDOWS ONLY) only drive paths are supported, UNC and device paths return NULL
+// Symbolic links are not followed, see hh_path_resolve
 char*
 hh_path_alloc(const char* raw);
+// hh_path_resolve
+// [in] path: a path originally constructed with hh_path_alloc
+// return: same as [in] path, or NULL on failure (the path is freed)
+// Resolves ".." components and every symbolic link in the existing prefix of the path,
+// components that do not exist are kept (like `readlink -m`)
+// Fails on symbolic link loops, and on Windows when a link resolves to a UNC path
+#define hh_path_resolve(path) ((path) = HH__path_resolve(path))
 // hh_path_exists
 // [in const] path: a path originally constructed with hh_path_alloc
 // return: truthy if path exists, false otherwise
+// Symbolic links are followed, so a dangling link does not exist
 _Bool
 hh_path_exists(const char* path);
 // hh_path_is_file
 // [in const] path: a path originally constructed with hh_path_alloc
-// return: truthy if path exists and points to a file, false otherwise
+// return: truthy if path exists and points to a regular file, false otherwise
+// Symbolic links are followed
 _Bool
 hh_path_is_file(const char* path);
 // hh_path_is_root
@@ -242,8 +219,10 @@ hh_path_is_root(const char* path);
 // return: same as [in] path
 // This is structued as a macro to avoid the case where a reallocation
 // causes the input and output pointers to differ.
+// Elements are normalized like hh_path_alloc and always treated as relative,
+// symbolic links are not followed
 // NULL is returned when the provided path is NULL
-#define hh_path_join(path, ...) ((path) = HH__path_join((path), __VA_ARGS__, NULL))
+#define hh_path_join(path, ...) ((path) = HH__path_join((path), __VA_ARGS__, (const char*) NULL))
 // hh_path_name
 // [in const] path: a path originally constructed with hh_path_alloc
 // return: a pointer to the first character of the last path element
@@ -252,9 +231,9 @@ const char*
 hh_path_name(const char* path);
 // hh_path_parent
 // [in] path: a path originally constructed with hh_path_alloc
-// return: same as [in] path
-// Removes the final element from the path
-// The return pointer is always equal to the given path
+// return: same as [in] path, or NULL if path is NULL or already a root path
+// Removes the final element from the path, a final ".." is removed like any other element
+// A root path is left unchanged
 char*
 hh_path_parent(char* path);
 // hh_path_free
@@ -284,45 +263,35 @@ hh_edition_supported(hh_edition_t ed);
 // compile time checking, with identical logic to hh_edition_supported above
 #define HH_EDITION_SUPPORTED(ed) (HH_EDITION >= (ed))
 
-// high-precision cross-platform timer
-typedef struct HH__timer_t hh_timer_t;
+// high-precision cross-platform stopwatch
+typedef struct HH__stopwatch_t hh_stopwatch_t;
 
-// begin timer
-hh_timer_t
-hh_timer_start(void);
-// get time since hh_timer_start (in milliseconds)
+// begin stopwatch
+hh_stopwatch_t
+hh_stopwatch_start(void);
+// get time since hh_stopwatch_start (in milliseconds)
 double
-hh_timer_duration(hh_timer_t from);
+hh_stopwatch_duration(hh_stopwatch_t from);
 
 // function types for hashing and comparing hmap keys
 // in both cases, the pointers... point to the key's bytes
 typedef size_t (*hh_hash_f)(const void* ptr, size_t sz);
 typedef int    (*hh_comp_f)(const void* fst, const void* snd, size_t sz);
-typedef void   (*hh_copy_f)(void* dst, const void* key, size_t sz);
 
 // default hash implementation
 size_t
 hh_hash_djb2(const void* ptr, size_t sz);
 
 // implementation for cstr keys
-// EXAMPLE (non-owning):
+// EXAMPLE:
 // struct { const char* key; int val; }* map = NULL;
 // hh_hmapconfig(map, .key_f.hash = hh_hash_cstr, .key_f.comp = hh_comp_cstr);
-// const char* temp = "hello";
-// hh_hmapinsert(map, &temp, 42);
-// EXAMPLE (owning):
-// struct { const char key[32]; int val; }* map = NULL;
-// hh_hmapconfig(map, .key_f.hash = hh_hash_cstr, .key_f.comp = hh_comp_cstr_owned, .key_f.copy = hh_copy_cstr);
 // const char* temp = "hello";
 // hh_hmapinsert(map, &temp, 42);
 size_t
 hh_hash_cstr(const void* ptr, size_t sz);
 int
 hh_comp_cstr(const void* fst, const void* snd, size_t sz);
-int
-hh_comp_cstr_owned(const void* fst, const void* snd, size_t sz);
-void
-hh_copy_cstr(void* dst, const void* ptr, size_t sz);
 
 // configuration options for hmap
 // applied through hh_hmapconfig
@@ -331,41 +300,38 @@ typedef struct {
     struct {
         hh_hash_f hash;
         hh_comp_f comp;
-        hh_copy_f copy;
-        void (*free)(void* ptr);
     } key_f;
-    struct {
-        void (*free)(void* ptr);
-    } val_f;
     size_t reserve;
     size_t bucket_count;
 } hh_hmap_opt;
 
 // hh_hmaplen     returns number of entries in the map
-// hh_hmapconfig  set custom hh_hmap_opt fields
+// hh_hmapconfig  set custom hh_hmap_opt fields, map must be NULL
 // hh_hmapinsert  insert an entry, returns a pointer to the replaced entry if the key was already present
 // hh_hmapget     returns the index of the entry with the given key
 // hh_hmapfree    frees the hmap and sets it to NULL
 // hh_hmapremove  removes an entry and returns a pointer to it
 
-#define hh_hmaplen(map)                 (((map) == NULL) ? 0 : hh_hmapheader(map)->len)
-#define hh_hmapconfig(map, ...)         ((void) HH__hmapconfig((void**) &(map), hh_hmapprop(map), (hh_hmap_opt) { __VA_ARGS__ }))
-#define hh_hmapinsert(map, key_, val_)  (HH__hmapinsert((void**) &(map), hh_hmapprop(map), (key_)) ? \
-    ((map)[hh_hmapheader(map)->last].val = val_, &(map)[hh_hmaplen(map)]) : \
-    ((map)[hh_hmapheader(map)->last].val = val_, NULL))
+#define hh_hmaplen(map)          (((map) == NULL) ? 0 : hh_hmapheader(map)->len)
+#define hh_hmapconfig(map, ...)  ((void) (HH__hmapalloc((void**) &(map), sizeof(*(map))), \
+    HH__hmapconfig((void**) &(map), hh_hmapprop(map), (hh_hmap_opt) { __VA_ARGS__ })))
+#define hh_hmapinsert(map, key_, val_)  (HH__hmapalloc((void**) &(map), sizeof(*(map))), \
+    HH__hmapstage((void**) &(map), hh_hmapprop(map), HH__hmapkey(map, key_)), \
+    (map)[hh_hmapheader(map)->len + 1].val = (val_), \
+    HH__hmapcommit(map) ? &(map)[hh_hmaplen(map)] : NULL)
 
-// NOTE: if .key_f.free and/or .val_f.free is configured
-// the corresponding entry fields will be freed under the following conditions
-// - an entry is replaced by hh_hmapinsert
-// - an entry is removed by hh_hmapremove
-// - an entry was left in the map when hh_hmapfree was called
+#define hh_hmapget(map, key_)    (HH__hmapget((map), HH__hmapkey(map, key_)))
+#define hh_hmapremove(map, key_) (HH__hmapremove((map), HH__hmapkey(map, key_)))
+#define hh_hmapfree(map)         (HH__hmapfree(map), (map) = NULL)
 
-size_t
-hh_hmapget(const void* map, const void* key);
-void
-hh_hmapfree(const void* map);
-void*
-hh_hmapremove(const void* map, const void* key);
+// NOTE: keys are always passed as a pointer to the type of the key field
+// for array keys (eg. char key[32]) pass a pointer to the array (&arr)
+// by default keys are hashed and compared bytewise, so every byte must be initialized
+// (memset structs with padding, long double, etc.) unless a custom hash/comp is configured
+// floating point keys compare by bit pattern (0.0 and -0.0 are distinct keys)
+// values are assigned, so array values must be wrapped in a struct
+// the map never frees the contents of its entries
+// entries returned by hh_hmapinsert and hh_hmapremove are only valid until the next modification
 
 // reads an entire file given by path
 // returns a dynamic array with file contents (free with hh_darrfree)
@@ -486,15 +452,12 @@ hh_comp_span(const void* fst, const void* snd, size_t sz);
 //
 //
 
-#ifdef HH_LOG
 #define HH_LOG_BLOCK(stream, name) for(uintptr_t \
     HH_LOG_BLOCK_stream  = (uintptr_t) (stream), \
     HH_LOG_BLOCK_toggle  = (uintptr_t) (HH_LOG_APPEND("%s [%s:%d]: ", (name), __FILE__, __LINE__) == 0); \
     HH_LOG_BLOCK_toggle != (uintptr_t) '\n' && HH_LOG_BLOCK_toggle != (uintptr_t) EOF; \
     HH_LOG_BLOCK_toggle  = (uintptr_t) fputc('\n', (FILE*) HH_LOG_BLOCK_stream)) // TODO: Consider if this closing newline should be removed
-#else
-#define HH_LOG_BLOCK(stream, name) if(0)
-#endif // HH_LOG
+#define HH__LOG_BLOCK_OFF for(uintptr_t HH_LOG_BLOCK_stream = 0; 0;)
 
 // helper for HH_STRINGIFY
 #define HH__STRINGIFY(x) #x
@@ -505,11 +468,15 @@ hh_comp_span(const void* fst, const void* snd, size_t sz);
 // plain assert (if no format string is passed to HH_ASSERT)
 #define HH__ASSERT0(cond) assert(cond)
 // assert with message
+#ifdef NDEBUG
+#define HH__ASSERT1(cond, ...) ((void) 0)
+#else
 #define HH__ASSERT1(cond, ...) do { \
-    if((cond)) break; \
-    HH_ERR(__VA_ARGS__); \
-    assert(cond); \
+    _Bool HH__ok = (cond); \
+    if(!HH__ok) { HH_ERR(__VA_ARGS__); } \
+    assert(HH__ok && #cond); \
 } while(0)
+#endif // NDEBUG
 
 // helpers for checked allocations
 // necessary to ensure the correct line number and file are logged
@@ -519,15 +486,27 @@ void*
 HH__calloc_checked(size_t num, size_t size, const char* file, int line);
 void*
 HH__realloc_checked(void** ptr, size_t size, const  char* file, int line);
+// aborts when a dynamic array or hmap would exceed SIZE_MAX bytes, regardless of NDEBUG
+void
+HH__darroverflow(const char* what, const char* file, int line);
 
 // initial capacity of dynamic array
 #ifndef HH_DARR_INITIAL_CAPACITY
 #define HH_DARR_INITIAL_CAPACITY 16
 #endif // not HH_DARR_INITIAL_CAPACITY
 
+// union with the strictest fundamental alignment, as max_align_t is not C99
+typedef union {
+    long double ld;
+    long long ll;
+    void* ptr;
+    void (*fp)(void);
+} HH__max_align_t;
+
 // internal array components
 typedef struct { 
     size_t len, cap, elem_size; 
+    HH__max_align_t data[];
 } hh_darrheader_t;
 
 // helper macros for dynamic array implementation
@@ -550,27 +529,29 @@ HH__darrputstr(void** arr_ptr, const char* str);
 char*
 HH__darrputstrn(void** arr_ptr, const char* str, size_t n);
 
-// arena type
-// placed here because the user should never have to interact with it
-struct HH__arena {
-    char* ptr;
-    char* end;
-    char* cur;
-    hh_arena* next;
-};
+// returns the offset of ptr within [base, base + size), SIZE_MAX if outside
+size_t
+HH__darroffset(const void* base, size_t size, const void* ptr);
 
-// the default size of a 'page' in the allocator
-// can be overwritten by the user
-#ifndef HH_ARENA_DEFAULT_SIZE
-#define HH_ARENA_DEFAULT_SIZE (256 * 1024)
-#endif // not HH_ARENA_DEFAULT_SIZE
+// length of root path is platform-dependent
+#ifdef _WIN32
+#define HH__PATH_ROOT_LEN 3
+#else
+#define HH__PATH_ROOT_LEN 1
+#endif
+// symbolic links followed by hh_path_resolve before failing
+#define HH__PATH_LINK_MAX 40
 
 // helper functions for hh_path
 char*
 HH__path_join(char* path, ...);
+char*
+HH__path_resolve(char* path);
+char*
+HH__path_append(char* path, const char* elem, size_t len);
 
 // calculate edition using preprocessor
-#ifdef __STDC__
+#if defined(__STDC__) || defined(__STDC_VERSION__)
 #define HH_EDITION 0L
 #ifdef __STDC_VERSION__
 #ifdef HH_EDITION
@@ -608,11 +589,11 @@ HH__path_join(char* path, ...);
 #define HH_EDITION 202311L
 #endif // 202311L
 #endif // __STDC_VERSION__
-#endif // __STDC__
+#endif // __STDC__ or __STDC_VERSION__
 
-struct HH__timer_t {
+struct HH__stopwatch_t {
 #ifdef _WIN32
-    LARGE_INTEGER start, freq;
+    long long start, freq;
 #else // _WIN32
     struct timeval start;
 #endif // not _WIN32
@@ -678,17 +659,34 @@ typedef struct {
 typedef struct {
     hh_hmapprop_t prop;
     hh_hmap_opt opt;
-    size_t len, cap, last;
+    size_t len, cap;
+    size_t stage_hash, stage_idx;
     size_t** buckets;
+    size_t* hashes;
+    HH__max_align_t data[];
 } hh_hmapheader_t;
 // macro for retrieving hmap header
 #define hh_hmapheader(map) (((hh_hmapheader_t*) (map)) - 1)
 
+// enforces that a key is passed as a pointer to the key field's type
+#define HH__hmapkey(map, key_) (1 ? (key_) : &(map)->key)
+
 // implementations of hmap macros
+// HH__hmapalloc allocates an unconfigured map so hh_hmapprop never accesses a NULL map
+void
+HH__hmapalloc(void** map_ptr, size_t sz_entry);
 hh_hmapheader_t*
 HH__hmapconfig(void** map_ptr, hh_hmapprop_t prop, hh_hmap_opt opt);
+void
+HH__hmapstage(void** map_ptr, hh_hmapprop_t prop, const void* key);
 _Bool
-HH__hmapinsert(void** map_ptr, hh_hmapprop_t prop, const void* key);
+HH__hmapcommit(void* map);
+size_t
+HH__hmapget(const void* map, const void* key);
+void*
+HH__hmapremove(const void* map, const void* key);
+void
+HH__hmapfree(const void* map);
 
 // NetBSD: getline.c,v 1.2 2014/09/16 17:23:50 christos Exp
 ptrdiff_t // NO PREFIX STRIPPING
@@ -701,11 +699,11 @@ hh_strnlen(const char *s, size_t maxlen);
 
 struct HH__profiler_t {
     const char* name;
-    hh_timer_t timer;
+    hh_stopwatch_t stopwatch;
     hh_profiler_t* root;
     union {
         struct {
-            struct { const char* key;  hh_bench_t val; }* inner;
+            struct { const char* key; hh_bench_t val; size_t off; }* inner;
             char* keys;
             const hh_profiler_t* latest;
         } stats;
@@ -727,6 +725,8 @@ struct HH__profiler_t {
 #define HH__PROFILE_VARIABLE2(name, ...) _profiler_##name
 #define HH__PROFILE_VARIABLE(...) HH_CONCATENATE(HH__PROFILE_VARIABLE, HH_ARGS_LENGTH(__VA_ARGS__))(__VA_ARGS__)
 
+size_t
+HH__span_matches(hh_span_t* span, hh_span_opt opt);
 hh_span_t
 HH__span_next_opt(hh_span_t* span, hh_span_opt opt);
 
@@ -760,7 +760,6 @@ hh_log_stream_set(int level, FILE* stream) {
     if(HH_LOG_DBG & level) HH_DBG_STREAM = stream;
     if(HH_LOG_MSG & level) HH_MSG_STREAM = stream;
     if(HH_LOG_ERR & level) HH_ERR_STREAM = stream;
-    HH_UNREACHABLE;
 }
 
 FILE*
@@ -768,14 +767,14 @@ hh_log_stream_get(int level) {
     if(HH_LOG_DBG & level) return (HH_DBG_STREAM == NULL) ? stdout : HH_DBG_STREAM;
     if(HH_LOG_MSG & level) return (HH_MSG_STREAM == NULL) ? stdout : HH_MSG_STREAM;
     if(HH_LOG_ERR & level) return (HH_ERR_STREAM == NULL) ? stderr : HH_ERR_STREAM;
-    HH_UNREACHABLE;
+    return NULL;
 }
 
 void*
 HH__malloc_checked(size_t size, const char* file, int line) {
     void* ptr = malloc(size);
     if(ptr == NULL) {
-        fprintf((HH_ERR_STREAM == NULL) ? stdout : HH_ERR_STREAM, "ERROR [%s:%d]: "
+        fprintf(hh_log_stream_get(HH_LOG_ERR), "ERROR [%s:%d]: "
             "Failed to allocate %llu bytes\n", 
             file, line, (unsigned long long) size);
         abort();
@@ -787,7 +786,7 @@ void*
 HH__calloc_checked(size_t num, size_t size, const char* file, int line) {
     void* ptr = calloc(num, size);
     if(ptr == NULL) {
-        fprintf((HH_ERR_STREAM == NULL) ? stdout : HH_ERR_STREAM, "ERROR [%s:%d]: "
+        fprintf(hh_log_stream_get(HH_LOG_ERR), "ERROR [%s:%d]: "
             "Failed to allocate %llu objects [%llu bytes]\n", 
             file, line, (unsigned long long) num, (unsigned long long) (size * num));
         abort();
@@ -800,7 +799,7 @@ HH__realloc_checked(void** ptr, size_t size, const char* file, int line) {
     void* tmp = *ptr;
     void* ret = realloc(tmp, size);
     if(ret == NULL) {
-        fprintf((HH_ERR_STREAM == NULL) ? stdout : HH_ERR_STREAM, "ERROR [%s:%d]: "
+        fprintf(hh_log_stream_get(HH_LOG_ERR), "ERROR [%s:%d]: "
             "Failed to allocate %llu bytes\n", 
             file, line, (unsigned long long) size);
         abort();
@@ -809,25 +808,41 @@ HH__realloc_checked(void** ptr, size_t size, const char* file, int line) {
     return ret;
 }
 
+void
+HH__darroverflow(const char* what, const char* file, int line) {
+    fprintf(hh_log_stream_get(HH_LOG_ERR), "ERROR [%s:%d]: "
+        "%s capacity overflow\n", file, line, what);
+    abort();
+}
+
 void 
 HH__darrgrow(void** arr_ptr, size_t n, size_t elem_size) {
     HH_ASSERT_INVARIANT(arr_ptr != NULL);
     HH_ASSERT_INVARIANT(elem_size > 0);
     hh_darrheader_t* arr_hdr;
+    size_t cap;
     if(*arr_ptr == NULL) {
-        arr_hdr = calloc(1, sizeof(hh_darrheader_t) + elem_size * HH_MAX(n, HH_DARR_INITIAL_CAPACITY));
-        HH_ASSERT(arr_hdr != NULL, "HH__darrgrow failed to allocate array");
+        cap = HH_MAX(n, HH_DARR_INITIAL_CAPACITY);
+        if(cap > (SIZE_MAX - sizeof(hh_darrheader_t)) / elem_size) HH__darroverflow("darr", __FILE__, __LINE__);
+        arr_hdr = hh_calloc_checked(1, sizeof(hh_darrheader_t) + elem_size * cap);
         arr_hdr->len = 0;
-        arr_hdr->cap = HH_MAX(n, HH_DARR_INITIAL_CAPACITY);
+        arr_hdr->cap = cap;
         arr_hdr->elem_size = elem_size;
         *arr_ptr = (void*) (arr_hdr + 1);
         return;
     }
     arr_hdr = hh_darrheader(*arr_ptr);
-    if(arr_hdr->len + n < arr_hdr->cap) return;
-    while(arr_hdr->len + n >= arr_hdr->cap) arr_hdr->cap *= 2;
-    arr_hdr = realloc(arr_hdr, sizeof(hh_darrheader_t) + arr_hdr->cap * arr_hdr->elem_size);
-    HH_ASSERT(arr_hdr != NULL, "HH__darrgrow failed to allocate array");
+    if(n > SIZE_MAX - arr_hdr->len) HH__darroverflow("darr", __FILE__, __LINE__);
+    size_t need = arr_hdr->len + n;
+    if(need < arr_hdr->cap) return;
+    size_t max = (SIZE_MAX - sizeof(hh_darrheader_t)) / arr_hdr->elem_size;
+    cap = arr_hdr->cap;
+    while(need >= cap && cap <= max / 2) cap *= 2;
+    if(need >= cap || cap > max) HH__darroverflow("darr", __FILE__, __LINE__);
+    void* tmp = arr_hdr;
+    hh_realloc_checked(tmp, sizeof(hh_darrheader_t) + cap * arr_hdr->elem_size);
+    arr_hdr = tmp;
+    arr_hdr->cap = cap;
     *arr_ptr = (void*) (arr_hdr + 1);
 }
 
@@ -846,31 +861,46 @@ char*
 HH__darrputstr(void** arr_ptr, const char* str) {
     HH_ASSERT_INVARIANT(arr_ptr != NULL);
     HH_ASSERT_INVARIANT(arr_ptr[0] == NULL || (arr_ptr[0] != NULL && hh_darrheader(arr_ptr[0])->elem_size == 1));
+    char* arr = arr_ptr[0];
+    size_t len = (str == NULL) ? 0 : strlen(str);
+    size_t off = HH__darroffset(arr, hh_darrcap(arr), str);
     // determine if the array currently ends in a null terminator (n == 0)
-    size_t n = 0;
-    if(hh_darrlen(*arr_ptr) == 0) n = 1;
-    else if((hh_darrlen(*arr_ptr) != 0 && (((char**) arr_ptr)[0] + hh_darrlen(*arr_ptr) - 1)[0] != '\0')) n = 1;
-    size_t idx = HH__darraddn(arr_ptr, ((str == NULL) ? 0 : strlen(str)) + n, 1);
-    HH_ASSERT((n == 0 && idx > 0) || n > 0);
-    if(str == NULL && n > 0) ((char**) arr_ptr)[0][idx] = '\0';
-    else strcpy(((char**) arr_ptr)[0] + (idx -= (n == 0)), (str));
-    return ((char**) arr_ptr)[0] + idx;
+    size_t n = (hh_darrlen(arr) == 0 || hh_darrlast(arr) != '\0') ? 1 : 0;
+    size_t idx = hh_darrlen(arr) - (n == 0);
+    HH__darrgrow(arr_ptr, len + n, 1);
+    arr = arr_ptr[0];
+    if(off != SIZE_MAX) str = arr + off;
+    if(len > 0) memmove(arr + idx, str, len);
+    arr[idx + len] = '\0';
+    hh_darrheader(arr)->len = idx + len + 1;
+    return arr + idx;
 }
 
 char*
 HH__darrputstrn(void** arr_ptr, const char* str, size_t n) {
     HH_ASSERT_INVARIANT(arr_ptr != NULL);
     HH_ASSERT_INVARIANT(arr_ptr[0] == NULL || (arr_ptr[0] != NULL && hh_darrheader(arr_ptr[0])->elem_size == 1));
-    if(hh_darrlen(*arr_ptr) > 0) {
-        HH_ASSERT_INVARIANT(hh_darrlast(((char**) arr_ptr)[0]) == '\0');
-        (void) hh_darrpop(((char**) arr_ptr)[0]);
-    }
-    size_t len = hh_strnlen(str, n);
-    size_t off = hh_darradd(((char**) arr_ptr)[0], n);
-    memcpy(((char**) arr_ptr)[0] + off, str, len);
-    if(len < n) memset(((char**) arr_ptr)[0] + off + len, '\0', n - len);
-    hh_darrlast(((char**) arr_ptr)[0]) = '\0';
-    return ((char**) arr_ptr)[0];
+    char* arr = arr_ptr[0];
+    size_t len = (str == NULL) ? 0 : hh_strnlen(str, n);
+    size_t off = HH__darroffset(arr, hh_darrcap(arr), str);
+    size_t idx = hh_darrlen(arr);
+    if(idx > 0 && arr[idx - 1] == '\0') --idx;
+    HH__darrgrow(arr_ptr, len + 1, 1);
+    arr = arr_ptr[0];
+    if(off != SIZE_MAX) str = arr + off;
+    if(len > 0) memmove(arr + idx, str, len);
+    arr[idx + len] = '\0';
+    hh_darrheader(arr)->len = idx + len + 1;
+    return arr + idx;
+}
+
+size_t
+HH__darroffset(const void* base, size_t size, const void* ptr) {
+    if(base == NULL || ptr == NULL) return SIZE_MAX;
+    uintptr_t addr_base = (uintptr_t) base;
+    uintptr_t addr_ptr = (uintptr_t) ptr;
+    if(addr_ptr < addr_base || addr_ptr - addr_base >= size) return SIZE_MAX;
+    return (size_t) (addr_ptr - addr_base);
 }
 
 void
@@ -889,90 +919,243 @@ HH__darrswap(void* arr, size_t i, size_t j) {
     }
 }
 
-void*
-hh_arena_alloc(hh_arena* arena, size_t sz) {
-    // if this is the first allocation
-    if(arena->ptr == NULL) {
-        size_t sz_align = (sz + sizeof(void*) - 1) & ~(sizeof(void*) - 1);
-        size_t sz_alloc = HH_MAX(HH_ARENA_DEFAULT_SIZE, sz_align);
-        arena->ptr = malloc(sz_alloc);
-        if(arena->ptr == NULL) return NULL;
-        arena->end = arena->ptr + sz_alloc;
-        arena->cur = arena->ptr + sz;
-        return arena->ptr;
-    }
-    // if the requested allocation size is too small to fit in the current segment
-    if((size_t) (arena->end - arena->cur) < sz) {
-        if(arena->next == NULL) arena->next = calloc(1, sizeof(hh_arena));
-        if(arena->next == NULL) return NULL;
-        return hh_arena_alloc(arena->next, sz);
-    }
-    // otherwise, fill in the space in this segment
-    void* ptr = arena->cur;
-    arena->cur += sz;
-    return ptr;
+static inline _Bool
+HH__path_is_sep(char ch) {
+#ifdef _WIN32
+    return ch == '/' || ch == '\\';
+#else
+    return ch == '/';
+#endif
 }
 
-void
-hh_arena_free(hh_arena* arena) {
-    if(arena == NULL) return;
-    if(arena->next != NULL) {
-        hh_arena_free(arena->next);
-        free(arena->next);
-    }
-    free(arena->ptr);
-    memset(arena, 0, sizeof(hh_arena));
+static char*
+HH__path_root(char drive) {
+    char* path = NULL;
+#ifdef _WIN32
+    char root[] = { (char) toupper((unsigned char) drive), ':', '/', '\0' };
+    (void) hh_darrputstr(path, root);
+#else
+    (void) drive;
+    (void) hh_darrputstr(path, "/");
+#endif
+    return path;
 }
+
+#ifdef _WIN32
+static char*
+HH__path_cwd(const char* drive) {
+    char* buf = NULL;
+    DWORD size = (drive == NULL) ? GetCurrentDirectoryA(0, NULL) : GetFullPathNameA(drive, 0, NULL, NULL);
+    while(size > 0) {
+        hh_darrclear(buf);
+        (void) hh_darradd(buf, size);
+        DWORD got = (drive == NULL) ? GetCurrentDirectoryA(size, buf) : GetFullPathNameA(drive, size, buf, NULL);
+        if(got == 0) break;
+        if(got < size) {
+            hh_darrheader(buf)->len = (size_t) got + 1;
+            if(!isalpha((unsigned char) buf[0]) || buf[1] != ':') break;
+            return buf;
+        }
+        size = got + 1;
+    }
+    hh_darrfree(buf);
+    return NULL;
+}
+#else
+static char*
+HH__path_cwd(void) {
+    char* buf = NULL;
+    size_t size = 256;
+    do {
+        hh_darrclear(buf);
+        (void) hh_darradd(buf, size);
+        if(getcwd(buf, size) != NULL) break;
+        if(errno != ERANGE || size > SIZE_MAX / 2) {
+            hh_darrfree(buf);
+            return NULL;
+        }
+        size *= 2;
+    } while(1);
+    hh_darrheader(buf)->len = strlen(buf) + 1;
+    if(buf[0] != '/') hh_darrfree(buf);
+    return buf;
+}
+
+static _Bool
+HH__path_readlink(const char* path, char** target) {
+    size_t size = 64;
+    do {
+        hh_darrclear(*target);
+        (void) hh_darradd(*target, size);
+        ssize_t got = readlink(path, *target, size);
+        if(got < 0) return 0;
+        if((size_t) got < size) {
+            (*target)[got] = '\0';
+            hh_darrheader(*target)->len = (size_t) got + 1;
+            return 1;
+        }
+        if(size > SIZE_MAX / 2) return 0;
+        size *= 2;
+    } while(1);
+}
+#endif // _WIN32
 
 char* 
 hh_path_alloc(const char *raw) {
+    if(raw == NULL || raw[0] == '\0') return NULL;
     char* path = NULL;
 #ifdef _WIN32
-    char* raw_abs = NULL;
-    DWORD len_win = GetFullPathNameA(raw, 0, NULL, NULL);
-    if(len_win == 0) return NULL;
-    raw_abs = malloc(len_win);
-    if(raw_abs == NULL) return NULL;
-    if(GetFullPathNameA(raw, len_win, raw_abs, NULL) == 0) {
-        free(raw_abs);
-        return NULL;
+    if(HH__path_is_sep(raw[0]) && HH__path_is_sep(raw[1])) return NULL;
+    char* cwd = NULL;
+    const char* rest = raw;
+    if(isalpha((unsigned char) raw[0]) && raw[1] == ':') {
+        rest = raw + 2;
+        if(!HH__path_is_sep(raw[2])) {
+            char drive[] = { raw[0], ':', '\0' };
+            cwd = HH__path_cwd(drive);
+            if(cwd == NULL) return NULL;
+        }
+        path = HH__path_root(raw[0]);
+    } else {
+        cwd = HH__path_cwd(NULL);
+        if(cwd == NULL) return NULL;
+        path = HH__path_root(cwd[0]);
+        if(HH__path_is_sep(raw[0])) hh_darrfree(cwd);
     }
-    if(raw_abs[0] >= 'a' && raw_abs[0] <= 'z' && raw_abs[1] == ':')
-        raw_abs[0] -= ('a' - 'A');
-    hh_darrputstr(path, raw_abs);
-    free(raw_abs);
-#else // _WIN32
-    char* cmd = NULL;
-    hh_darrputstr(cmd, "readlink -m ");
-    hh_darrputstr(cmd, raw);
-    FILE *fp = popen(cmd, "r");
-    if(fp == NULL) {
-        perror("popen");
-        return NULL;
+    if(cwd != NULL) {
+        path = HH__path_append(path, cwd + 2, strlen(cwd + 2));
+        hh_darrfree(cwd);
     }
-    hh_darrfree(cmd);
-    int ch;
-    while((ch = getc(fp)) != EOF && ch != '\n') 
-        hh_darrput(path, (char) ch);
-    hh_darrput(path, '\0');
-    pclose(fp);
-#endif // not _WIN32
-    // length of root path is platform-dependent
-#ifdef _WIN32
-#define PATH_ROOT_LEN 3
+    return HH__path_append(path, rest, strlen(rest));
 #else
-#define PATH_ROOT_LEN 1
-#endif
-    if(path == NULL || hh_darrlen(path) <= PATH_ROOT_LEN) return NULL;
-    for(size_t i = 0; path[i]; i++) if(path[i] == '\\') path[i] = '/';
-    size_t len = hh_darrlen(path);
-    if(len > (PATH_ROOT_LEN + 1) && path[len - 2] == '/' && path[len - 1] == '\0') {
-        path[len - 2] = '\0';
-        hh_darrheader(path)->len -= 1;
+    path = HH__path_root('/');
+    if(raw[0] != '/') {
+        char* cwd = HH__path_cwd();
+        if(cwd == NULL) {
+            hh_darrfree(path);
+            return NULL;
+        }
+        path = HH__path_append(path, cwd, strlen(cwd));
+        hh_darrfree(cwd);
     }
-    return path;
-#undef PATH_ROOT_LEN
+    return HH__path_append(path, raw, strlen(raw));
+#endif // _WIN32
 }
+
+#ifdef _WIN32
+char*
+HH__path_resolve(char* path) {
+    if(path == NULL) return NULL;
+    HH_ASSERT_INVARIANT(hh_darrlen(path) > HH__PATH_ROOT_LEN && hh_darrlast(path) == '\0');
+    char* full = NULL;
+    char* final = NULL;
+    DWORD size = GetFullPathNameA(path, 0, NULL, NULL);
+    while(size > 0) {
+        hh_darrclear(full);
+        (void) hh_darradd(full, size);
+        DWORD got = GetFullPathNameA(path, size, full, NULL);
+        if(got == 0) size = 0;
+        else if(got < size) break;
+        else size = got + 1;
+    }
+    if(size == 0 || !isalpha((unsigned char) full[0]) || full[1] != ':') goto failure;
+    size_t len = strlen(full);
+    size_t prefix = len;
+    do {
+        char saved = full[prefix];
+        full[prefix] = '\0';
+        HANDLE file = CreateFileA(full, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+        full[prefix] = saved;
+        if(file != INVALID_HANDLE_VALUE) {
+            DWORD final_size = GetFinalPathNameByHandleA(file, NULL, 0, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+            while(final_size > 0) {
+                hh_darrclear(final);
+                (void) hh_darradd(final, final_size);
+                DWORD got = GetFinalPathNameByHandleA(file, final, final_size, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+                if(got == 0) final_size = 0;
+                else if(got < final_size) break;
+                else final_size = got + 1;
+            }
+            CloseHandle(file);
+            if(final_size == 0) goto failure;
+            break;
+        }
+        if(prefix <= HH__PATH_ROOT_LEN) break;
+        while(prefix > HH__PATH_ROOT_LEN && !HH__path_is_sep(full[prefix - 1])) --prefix;
+        while(prefix > HH__PATH_ROOT_LEN && HH__path_is_sep(full[prefix - 1])) --prefix;
+    } while(1);
+    const char* resolved = (final == NULL) ? full : final;
+    if(strncmp(resolved, "\\\\?\\", 4) == 0) resolved += 4;
+    if(!isalpha((unsigned char) resolved[0]) || resolved[1] != ':') goto failure;
+    hh_darrfree(path);
+    path = HH__path_root(resolved[0]);
+    path = HH__path_append(path, resolved + 2, (final == NULL) ? prefix - 2 : strlen(resolved + 2));
+    path = HH__path_append(path, full + prefix, len - prefix);
+    hh_darrfree(full);
+    hh_darrfree(final);
+    return path;
+failure:
+    hh_darrfree(full);
+    hh_darrfree(final);
+    hh_darrfree(path);
+    return NULL;
+}
+#else
+char*
+HH__path_resolve(char* path) {
+    if(path == NULL) return NULL;
+    HH_ASSERT_INVARIANT(hh_darrlen(path) > HH__PATH_ROOT_LEN && hh_darrlast(path) == '\0' && path[0] == '/');
+    char* rest = NULL;
+    char* next_rest = NULL;
+    char* target = NULL;
+    (void) hh_darrputstr(rest, path + HH__PATH_ROOT_LEN);
+    hh_darrheader(path)->len = HH__PATH_ROOT_LEN;
+    hh_darrput(path, '\0');
+    size_t links = 0;
+    size_t pos = 0;
+    while(rest[pos] != '\0') {
+        size_t end = pos;
+        while(rest[end] != '\0' && rest[end] != '/') ++end;
+        size_t next = (rest[end] == '/') ? end + 1 : end;
+        size_t len = end - pos;
+        if(len == 0 || (len == 1 && rest[pos] == '.')) {
+            pos = next;
+            continue;
+        }
+        if(len == 2 && rest[pos] == '.' && rest[pos + 1] == '.') {
+            if(!hh_path_is_root(path)) (void) hh_path_parent(path);
+            pos = next;
+            continue;
+        }
+        size_t mark = hh_darrlen(path);
+        path = HH__path_append(path, rest + pos, len);
+        struct stat st;
+        if(lstat(path, &st) != 0 || !S_ISLNK(st.st_mode) || !HH__path_readlink(path, &target)) {
+            pos = next;
+            continue;
+        }
+        if(++links > HH__PATH_LINK_MAX) {
+            hh_darrfree(path);
+            break;
+        }
+        hh_darrheader(path)->len = (target[0] == '/') ? HH__PATH_ROOT_LEN : mark - 1;
+        hh_darrput(path, '\0');
+        hh_darrclear(next_rest);
+        (void) hh_darrputstr(next_rest, target);
+        (void) hh_darrputstr(next_rest, "/");
+        (void) hh_darrputstr(next_rest, rest + next);
+        char* swap = rest;
+        rest = next_rest;
+        next_rest = swap;
+        pos = 0;
+    }
+    hh_darrfree(rest);
+    hh_darrfree(next_rest);
+    hh_darrfree(target);
+    return path;
+}
+#endif // _WIN32
 
 _Bool
 hh_path_exists(const char* path) {
@@ -1014,14 +1197,29 @@ HH__path_join(char* path, ...) {
     va_list args;
     va_start(args, path);
     const char* sub;
-    while((sub = va_arg(args, const char*)) != NULL) {
-        if(sub[0] == '/' || sub[0] == '\\') ++sub;
-        (void) hh_darrpop(path);
-        if(hh_darrlast(path) != '/') hh_darrputstr(path, "/");
-        hh_darrputstr(path, sub);
-        if(hh_darrlen(path) > 2 && hh_darrlast(path) == '/') (void) hh_darrpop(path);
-    }
+    while((sub = va_arg(args, const char*)) != NULL) path = HH__path_append(path, sub, strlen(sub));
     va_end(args);
+    return path;
+}
+
+char*
+HH__path_append(char* path, const char* elem, size_t len) {
+    HH_ASSERT_INVARIANT(path != NULL && hh_darrlen(path) > HH__PATH_ROOT_LEN && hh_darrlast(path) == '\0');
+    size_t off = HH__darroffset(path, hh_darrcap(path), elem);
+    (void) hh_darrgrow(path, len + 2);
+    if(off != SIZE_MAX) elem = path + off;
+    (void) hh_darrpop(path);
+    size_t pos = 0;
+    while(pos < len) {
+        while(pos < len && HH__path_is_sep(elem[pos])) ++pos;
+        size_t end = pos;
+        while(end < len && !HH__path_is_sep(elem[end])) ++end;
+        if(end > pos && !(end - pos == 1 && elem[pos] == '.')) {
+            if(hh_darrlast(path) != '/') hh_darrput(path, '/');
+            for(size_t i = pos; i < end; ++i) hh_darrput(path, elem[i]);
+        }
+        pos = end;
+    }
     hh_darrput(path, '\0');
     return path;
 }
@@ -1039,54 +1237,51 @@ char*
 hh_path_parent(char* path) {
     if(path == NULL) return NULL;
     if(hh_path_is_root(path)) return NULL;
+    HH_ASSERT_INVARIANT(strchr(path, '/') != NULL);
     while(hh_darrlast(path) != '/') (void) hh_darrpop(path);
-#ifdef _WIN32
-    size_t len_root = 3;
-    _Bool root = path[0] >= 'A' && path[0] <= 'Z' && path[1] == ':' && path[2] == '/';
-#else
-    size_t len_root = 1;
-    _Bool root = path[0] == '/';
-#endif
-    if(hh_darrlen(path) == len_root && root) {
-        if(hh_darrlen(path) == len_root + 1) hh_darrfree(path);
-        else hh_darrput(path, '\0');
-    } else {
-        (void) hh_darrpop(path);
-        hh_darrput(path, '\0');
-    }
+    if(hh_darrlen(path) > HH__PATH_ROOT_LEN) (void) hh_darrpop(path);
+    hh_darrput(path, '\0');
     return path;
 }
 
 _Bool
 hh_edition_supported(hh_edition_t ed) {
+#ifdef HH_EDITION
     return HH_EDITION >= ed;
+#else
+    (void) ed;
+    return 0;
+#endif // HH_EDITION
 }
 
-hh_timer_t
-hh_timer_start(void) {
-    hh_timer_t timer;
+hh_stopwatch_t
+hh_stopwatch_start(void) {
+    hh_stopwatch_t stopwatch;
 #ifdef _WIN32
-    QueryPerformanceFrequency(&timer.freq);
-    QueryPerformanceCounter(&timer.start);
+    LARGE_INTEGER freq, start;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&start);
+    stopwatch.freq = freq.QuadPart;
+    stopwatch.start = start.QuadPart;
 #else // _WIN32
-    gettimeofday(&timer.start, NULL);
+    gettimeofday(&stopwatch.start, NULL);
 #endif // not _WIN32
-    return timer;
+    return stopwatch;
 }
 
 double
-hh_timer_duration(hh_timer_t timer) {
+hh_stopwatch_duration(hh_stopwatch_t stopwatch) {
 #ifdef _WIN32
     LARGE_INTEGER end;
     QueryPerformanceCounter(&end);
     // compute and print the elapsed time in millisec
-    return (end.QuadPart - timer.start.QuadPart) * 1000.0 / timer.freq.QuadPart;
+    return (double) (end.QuadPart - stopwatch.start) * 1000.0 / (double) stopwatch.freq;
 #else // _WIN32
     struct timeval end;
     gettimeofday(&end, NULL);
     struct timeval dur;
-    dur.tv_usec = end.tv_usec - timer.start.tv_usec;
-    dur.tv_sec = end.tv_sec - timer.start.tv_sec;
+    dur.tv_usec = end.tv_usec - stopwatch.start.tv_usec;
+    dur.tv_sec = end.tv_sec - stopwatch.start.tv_sec;
     return (double) (dur.tv_sec * 1000) + ((double) (dur.tv_usec)) / 1000.0;
 #endif // not _WIN32
 }
@@ -1102,159 +1297,153 @@ size_t
 hh_hash_cstr(const void* ptr, size_t sz) {
     (void) sz;
     const char* str = *((const char**) ptr);
+    if(str == NULL) return 0;
     return hh_hash_djb2(str, strlen(str));
 }
 
 int
 hh_comp_cstr(const void* fst, const void* snd, size_t sz) {
     (void) sz;
-    return strcmp(*((const char**) fst), *((const char**) snd));
-}
-
-int
-hh_comp_cstr_owned(const void* fst, const void* snd, size_t sz) {
-    (void) sz;
-    return strcmp(*((const char**) fst), (const char*) snd);
-}
-
-void
-hh_copy_cstr(void* dst, const void* ptr, size_t sz) {
-    const char* str = *((const char**) ptr);
-    size_t len_name = HH_MIN(sz - 1, strlen(str));
-    ((char*) dst)[len_name] = '\0';
-    memcpy(dst, str, len_name);
+    const char* str_fst = *((const char**) fst);
+    const char* str_snd = *((const char**) snd);
+    if(str_fst == NULL || str_snd == NULL) return (str_fst != NULL) - (str_snd != NULL);
+    return strcmp(str_fst, str_snd);
 }
 
 static inline void*
 HH__hmapgrow(void** map_ptr, size_t n) {
     HH_ASSERT_INVARIANT(map_ptr != NULL);
     hh_hmapheader_t* map_hdr = hh_hmapheader(map_ptr[0]);
-    if(map_hdr->len + n < map_hdr->cap) return map_hdr;
-    while(map_hdr->len + n >= map_hdr->cap) map_hdr->cap *= 2;
-    map_hdr = realloc(map_hdr, sizeof(hh_hmapheader_t) + map_hdr->cap * map_hdr->prop.sz_entry);
-    HH_ASSERT(map_hdr != NULL, "hmapgrow failed to allocate");
+    if(n > SIZE_MAX - map_hdr->len) HH__darroverflow("hmap", __FILE__, __LINE__);
+    size_t need = map_hdr->len + n;
+    if(need < map_hdr->cap) return map_hdr;
+    size_t max = (SIZE_MAX - sizeof(hh_hmapheader_t)) / map_hdr->prop.sz_entry;
+    size_t cap = map_hdr->cap;
+    while(need >= cap && cap <= max / 2) cap *= 2;
+    if(need >= cap || cap > max) HH__darroverflow("hmap", __FILE__, __LINE__);
+    void* tmp = map_hdr;
+    hh_realloc_checked(tmp, sizeof(hh_hmapheader_t) + cap * map_hdr->prop.sz_entry);
+    map_hdr = tmp;
+    map_hdr->cap = cap;
     *map_ptr = (void*) (map_hdr + 1);
     return map_hdr;
 }
 
+void
+HH__hmapalloc(void** map_ptr, size_t sz_entry) {
+    HH_ASSERT_INVARIANT(map_ptr != NULL);
+    HH_ASSERT_INVARIANT(sz_entry > 0);
+    if(map_ptr[0] != NULL) return;
+    hh_hmapheader_t* map_hdr = hh_calloc_checked(1, sizeof(hh_hmapheader_t) + sz_entry * HH_DARR_INITIAL_CAPACITY);
+    map_hdr->cap = HH_DARR_INITIAL_CAPACITY;
+    map_ptr[0] = (void*) (map_hdr + 1);
+}
+
 hh_hmapheader_t*
 HH__hmapconfig(void** map_ptr, hh_hmapprop_t prop, hh_hmap_opt opt) {
-    size_t cap = (opt.reserve > 0) ? opt.reserve : HH_DARR_INITIAL_CAPACITY;
-    size_t size = sizeof(hh_hmapheader_t) + prop.sz_entry * cap;
-    hh_hmapheader_t* map_hdr = calloc(1, size);
-    HH_ASSERT(map_hdr != NULL, "hmapinsert failed to allocate");
+    HH_ASSERT_INVARIANT(map_ptr != NULL && map_ptr[0] != NULL);
+    hh_hmapheader_t* map_hdr = hh_hmapheader(map_ptr[0]);
+    HH_ASSERT(map_hdr->prop.sz_entry == 0, "hh_hmapconfig requires a NULL map");
+    if(opt.reserve > map_hdr->cap) {
+        if(opt.reserve > (SIZE_MAX - sizeof(hh_hmapheader_t)) / prop.sz_entry) HH__darroverflow("hmap", __FILE__, __LINE__);
+        void* tmp = map_hdr;
+        hh_realloc_checked(tmp, sizeof(hh_hmapheader_t) + prop.sz_entry * opt.reserve);
+        map_hdr = tmp;
+        map_hdr->cap = opt.reserve;
+    }
     map_hdr->prop = prop;
     map_hdr->opt = opt;
     if(opt.key_f.hash == NULL) map_hdr->opt.key_f.hash = hh_hash_djb2;
     if(opt.key_f.comp == NULL) map_hdr->opt.key_f.comp = memcmp;
-    map_hdr->cap = cap;
-    map_hdr->last = SIZE_MAX;
+    map_hdr->stage_idx = SIZE_MAX;
     if(opt.bucket_count == 0) map_hdr->opt.bucket_count = HH_BUCKET_COUNT;
-    map_hdr->buckets = calloc(map_hdr->opt.bucket_count, sizeof(size_t*));
-    HH_ASSERT(map_hdr != NULL, "hmapinsert failed to allocate");
+    map_hdr->buckets = hh_calloc_checked(map_hdr->opt.bucket_count, sizeof(size_t*));
     map_ptr[0] = (void*) (map_hdr + 1);
     return map_hdr;
 }
 
-static inline size_t
-HH__hmapbucketindex(const hh_hmapheader_t* map_hdr, const void* ptr) {
-    return (map_hdr->opt.key_f.hash)(ptr, map_hdr->prop.sz_key) % map_hdr->opt.bucket_count;
-}
-
 static inline size_t*
-HH__hmapbucket(const hh_hmapheader_t* map_hdr, const void* ptr) {
-    return map_hdr->buckets[HH__hmapbucketindex(map_hdr, ptr)];
+HH__hmapbucket(const hh_hmapheader_t* map_hdr, size_t hash) {
+    return map_hdr->buckets[hash % map_hdr->opt.bucket_count];
 }
 
-_Bool
-HH__hmapinsert(void** map_ptr, hh_hmapprop_t prop, const void* key) {
-    HH_ASSERT_INVARIANT(map_ptr != NULL);
-    hh_hmapheader_t* map_hdr = (map_ptr[0] == NULL) ? \
-        HH__hmapconfig(map_ptr, prop, (hh_hmap_opt) {0}) : \
-        hh_hmapheader(map_ptr[0]);
-    map_hdr = HH__hmapgrow(map_ptr, 1);
-    map_hdr->last = SIZE_MAX;
-    char* entry_start = ((char*) map_ptr[0]) + map_hdr->prop.sz_entry * map_hdr->len;
-    // check if element exists in the map
-    size_t idx = hh_hmapget(map_ptr[0], key);
-    if(idx < map_hdr->len) {
-        // if it does, copy that element to the end so we can return it
-        // this prevents data loss
-        char* entry_old = ((char*) map_ptr[0]) + map_hdr->prop.sz_entry * idx;
-        if(map_hdr->opt.key_f.free != NULL) 
-            (map_hdr->opt.key_f.free)(*((void**) entry_old + map_hdr->prop.off_key));
-        if(map_hdr->opt.val_f.free != NULL) 
-            (map_hdr->opt.val_f.free)(*((void**) entry_old + map_hdr->prop.off_val));
-        memcpy(entry_start, entry_old, map_hdr->prop.sz_entry);
-        entry_start = entry_old;
-        // save the index for use in macro
-        map_hdr->last = idx;
-    }
-    // add the new element
-    memset(entry_start, 0, map_hdr->prop.sz_entry);
-    if(map_hdr->opt.key_f.copy == NULL) {
-        memcpy(entry_start + map_hdr->prop.off_key, key, map_hdr->prop.sz_key);
-    } else {
-        (map_hdr->opt.key_f.copy)(entry_start + map_hdr->prop.off_key, key, map_hdr->prop.sz_key);
-    }
-    // add the corresponding bucket entry
-    if(idx == SIZE_MAX) {
-        hh_darrput(map_hdr->buckets[HH__hmapbucketindex(map_hdr, key)], map_hdr->len);
-        // increment length and save the index for use in macro
-        map_hdr->last = map_hdr->len++;
-    }
-    return map_hdr->last == idx;
-}
-
-size_t
-hh_hmapget(const void* map, const void* key) {
-    HH_ASSERT_INVARIANT(key != NULL);
-    if(map == NULL) return SIZE_MAX;
-    hh_hmapheader_t* map_hdr = hh_hmapheader(map);
-    size_t* bucket = HH__hmapbucket(map_hdr, key);
-    char* other;
+static inline size_t
+HH__hmapfind(const void* map, const hh_hmapheader_t* map_hdr, const void* key, size_t hash) {
+    size_t* bucket = HH__hmapbucket(map_hdr, hash);
+    const char* other;
     for(size_t i = 0; i < hh_darrlen(bucket); ++i) {
-        // calculate byte offset to entry's key
-        other = (char*) map + bucket[i] * map_hdr->prop.sz_entry + map_hdr->prop.off_key;
+        other = (const char*) map + bucket[i] * map_hdr->prop.sz_entry + map_hdr->prop.off_key;
         if((map_hdr->opt.key_f.comp)(key, other, map_hdr->prop.sz_key) == 0) 
             return bucket[i];
     }
     return SIZE_MAX;
 }
 
-// TODO: Should shadow with macro to set map to NULL
 void
-hh_hmapfree(const void* map) {
+HH__hmapstage(void** map_ptr, hh_hmapprop_t prop, const void* key) {
+    HH_ASSERT_INVARIANT(map_ptr != NULL);
+    if(hh_hmapheader(map_ptr[0])->prop.sz_entry == 0) (void) HH__hmapconfig(map_ptr, prop, (hh_hmap_opt) {0});
+    hh_hmapheader_t* map_hdr = hh_hmapheader(map_ptr[0]);
+    // check if element exists in the map
+    map_hdr->stage_hash = (map_hdr->opt.key_f.hash)(key, map_hdr->prop.sz_key);
+    map_hdr->stage_idx = HH__hmapfind(map_ptr[0], map_hdr, key, map_hdr->stage_hash);
+    // the key may point into the map, so locate it before growing
+    size_t key_off = HH__darroffset(map_ptr[0], map_hdr->cap * map_hdr->prop.sz_entry, key);
+    // slot len holds a replaced entry, slot len + 1 holds the staged entry
+    map_hdr = HH__hmapgrow(map_ptr, 2);
+    if(key_off != SIZE_MAX) key = (char*) map_ptr[0] + key_off;
+    char* staged = ((char*) map_ptr[0]) + map_hdr->prop.sz_entry * (map_hdr->len + 1);
+    memset(staged, 0, map_hdr->prop.sz_entry);
+    memcpy(staged + map_hdr->prop.off_key, key, map_hdr->prop.sz_key);
+}
+
+_Bool
+HH__hmapcommit(void* map) {
+    hh_hmapheader_t* map_hdr = hh_hmapheader(map);
+    size_t sz_entry = map_hdr->prop.sz_entry;
+    char* spare = (char*) map + sz_entry * map_hdr->len;
+    char* staged = spare + sz_entry;
+    if(map_hdr->stage_idx != SIZE_MAX) {
+        // copy the replaced element to the end so we can return it
+        char* entry_old = (char*) map + sz_entry * map_hdr->stage_idx;
+        memcpy(spare, entry_old, sz_entry);
+        memcpy(entry_old, staged, sz_entry);
+        return 1;
+    }
+    memcpy(spare, staged, sz_entry);
+    hh_darrput(map_hdr->buckets[map_hdr->stage_hash % map_hdr->opt.bucket_count], map_hdr->len);
+    hh_darrput(map_hdr->hashes, map_hdr->stage_hash);
+    ++(map_hdr->len);
+    return 0;
+}
+
+size_t
+HH__hmapget(const void* map, const void* key) {
+    HH_ASSERT_INVARIANT(key != NULL);
+    if(map == NULL) return SIZE_MAX;
+    hh_hmapheader_t* map_hdr = hh_hmapheader(map);
+    return HH__hmapfind(map, map_hdr, key, (map_hdr->opt.key_f.hash)(key, map_hdr->prop.sz_key));
+}
+
+void
+HH__hmapfree(const void* map) {
     if(map == NULL) return;
     hh_hmapheader_t* map_hdr = hh_hmapheader(map);
-    if(map_hdr->opt.key_f.free != NULL) {
-        char* key;
-        for(size_t i = 0; i < map_hdr->len; ++i) {
-            key = (char*) map + i * map_hdr->prop.sz_entry + map_hdr->prop.off_key;
-            (map_hdr->opt.key_f.free)(key);
-        }
-    }
-    if(map_hdr->opt.val_f.free != NULL) {
-        char* val;
-        for(size_t i = 0; i < map_hdr->len; ++i) {
-            val = (char*) map + i * map_hdr->prop.sz_entry + map_hdr->prop.off_val;
-            (map_hdr->opt.val_f.free)(val);
-        }
-    }
     for(size_t i = 0; i < map_hdr->opt.bucket_count; ++i) {
         hh_darrfree(map_hdr->buckets[i]);
     }
     free(map_hdr->buckets);
+    hh_darrfree(map_hdr->hashes);
     free(map_hdr);
 }
 
 void*
-hh_hmapremove(const void* map, const void* key) {
+HH__hmapremove(const void* map, const void* key) {
     HH_ASSERT_INVARIANT(key != NULL);
     if(map == NULL) return NULL;
     if(hh_hmaplen(map) == 0) return NULL;
     // make sure key exists in the map
-    size_t idx = hh_hmapget(map, key);
+    size_t idx = HH__hmapget(map, key);
     if(idx == SIZE_MAX) return NULL;
     // perform deletion
     hh_hmapheader_t* map_hdr = hh_hmapheader(map);
@@ -1262,16 +1451,11 @@ hh_hmapremove(const void* map, const void* key) {
     char* fst = (char*) map + idx * map_hdr->prop.sz_entry;
     char* snd = (char*) map + map_hdr->len * map_hdr->prop.sz_entry;
     // remove the bucket entry for the deleted entry
-    size_t* bucket = HH__hmapbucket(map_hdr, fst + map_hdr->prop.off_key);
-    _Bool found = 0;
-    for(size_t i = 0; i < hh_darrlen(bucket); ++i) {
-        if(bucket[i] == idx) {
-            hh_darrswapdel(bucket, i);
-            found = 1;
-            break;
-        }
-    }
-    HH_ASSERT(found);
+    size_t* bucket = HH__hmapbucket(map_hdr, map_hdr->hashes[idx]);
+    size_t i = 0;
+    while(i < hh_darrlen(bucket) && bucket[i] != idx) ++i;
+    HH_ASSERT(i < hh_darrlen(bucket));
+    hh_darrswapdel(bucket, i);
     // if there are >1 elements in the map we do swap deletion
     _Bool swap = (idx < map_hdr->len);
     if(swap) {
@@ -1279,28 +1463,20 @@ hh_hmapremove(const void* map, const void* key) {
         char* snd_end = snd + map_hdr->prop.sz_entry;
         hh_memswap(fst, fst_end, snd, snd_end);
         // update the bucket entry for the moved entry
-        bucket = HH__hmapbucket(map_hdr, fst + map_hdr->prop.off_key);
-        found = 0;
-        for(size_t i = 0; i < hh_darrlen(bucket); ++i) {
-            if(bucket[i] == map_hdr->len) {
-                bucket[i] = idx;
-                found = 1;
-                break;
-            }
-        }
-        HH_ASSERT(found);
+        bucket = HH__hmapbucket(map_hdr, map_hdr->hashes[map_hdr->len]);
+        i = 0;
+        while(i < hh_darrlen(bucket) && bucket[i] != map_hdr->len) ++i;
+        HH_ASSERT(i < hh_darrlen(bucket));
+        bucket[i] = idx;
     }
-    char* entry_start = (swap ? snd : fst);
-    if(map_hdr->opt.key_f.free != NULL) 
-        (map_hdr->opt.key_f.free)(*((void**) (entry_start + map_hdr->prop.off_key)));
-    if(map_hdr->opt.val_f.free != NULL) 
-        (map_hdr->opt.val_f.free)(*((void**) (entry_start + map_hdr->prop.off_val)));
+    hh_darrswapdel(map_hdr->hashes, idx);
     // return pointer to the removed entry
-    return entry_start;
+    return swap ? snd : fst;
 }
 
 char* 
 hh_read_entire_file(const char* path) {
+    HH_ASSERT_INVARIANT(path != NULL);
     FILE* f = fopen(path, "rb");
     char* buf = NULL;
     if(f == NULL) {
@@ -1316,13 +1492,9 @@ hh_read_entire_file(const char* path) {
         HH_ERR("Failed to read file size [%s].", path);
         goto failure;
     }
-    unsigned long size = (unsigned long) size_temp;
+    size_t size = (size_t) size_temp;
     rewind(f);
-    buf = calloc(size + 1, sizeof(char*));
-    if(buf == NULL) {
-        HH_ERR("Failed to allocate buffer for file contents [%s].", path);
-        goto failure;
-    }
+    (void) hh_darradd(buf, size + 1);
     size_t read_size = fread(buf, 1, size, f);
     if(read_size != size) {
         HH_ERR("Failed to read entire file into buffer [%s].", path);
@@ -1332,7 +1504,7 @@ hh_read_entire_file(const char* path) {
     return buf;
 failure:
     fclose(f);
-    free(buf);
+    hh_darrfree(buf);
     return NULL;
 }
 
@@ -1508,9 +1680,10 @@ hh_profiler_start(hh_profiler_t* profiler, const char* name, hh_profiler_t* pare
     HH_ASSERT_INVARIANT(name != NULL);
     HH_ASSERT_INVARIANT(strlen(name) > 0);
     profiler->name = name;
-    profiler->timer = hh_timer_start(),
+    profiler->stopwatch = hh_stopwatch_start();
     profiler->root = (parent == NULL) ? NULL : ((parent->root == NULL) ? parent : parent->root);
     if(profiler->root == NULL) {
+        profiler->inner.stats.inner = NULL;
         hh_hmapconfig(profiler->inner.stats.inner, .key_f = {
                 .hash = hh_hash_cstr,
                 .comp = hh_comp_cstr
@@ -1541,7 +1714,7 @@ void
 hh_profiler_end(hh_profiler_t* profiler) {
     HH_ASSERT_INVARIANT(profiler != NULL);
     HH_ASSERT_INVARIANT(profiler->name != NULL);
-    double elapsed = hh_timer_duration(profiler->timer);
+    double elapsed = hh_stopwatch_duration(profiler->stopwatch);
     if(profiler->root == NULL) {
         // dump results
         HH_DBG_BLOCK {
@@ -1563,10 +1736,17 @@ hh_profiler_end(hh_profiler_t* profiler) {
         hh_profiler_t* root = profiler->root;
         // construct the current profiler's full name
         size_t offset = hh_darrlen(root->inner.stats.keys);
+        size_t cap = hh_darrcap(root->inner.stats.keys);
         // NOTE: this is done under the assumption that hh_darrputstr 
         // only strips one instance of '\0' at the end of the string
         hh_darrput(root->inner.stats.keys, '\0');
         HH__profiler_full_name(profiler);
+        // keys point into the name buffer, so rebase them if it moved
+        if(cap != hh_darrcap(root->inner.stats.keys)) {
+            for(size_t i = 0; i < hh_hmaplen(root->inner.stats.inner); ++i) {
+                root->inner.stats.inner[i].key = root->inner.stats.keys + root->inner.stats.inner[i].off;
+            }
+        }
         const char* key = root->inner.stats.keys + offset;
         // check if it's the first iteration
         size_t idx = hh_hmapget(root->inner.stats.inner, &key);
@@ -1574,6 +1754,7 @@ hh_profiler_end(hh_profiler_t* profiler) {
             // insert the first data point for this profiler
             hh_bench_t bench = { .mean = elapsed, .count = 1 };
             hh_hmapinsert(root->inner.stats.inner, &key, bench);
+            root->inner.stats.inner[hh_hmaplen(root->inner.stats.inner) - 1].off = offset;
         } else {
             // the key already exists, so remove the one we constructed
             hh_darrheader(root->inner.stats.keys)->len = offset;
@@ -1598,13 +1779,18 @@ HH__span_matches(hh_span_t* span, hh_span_opt opt) {
     if(opt.eol && span->ptr[0] == '\n') return 1;
     if(opt.delim == NULL) return 0;
     if(opt.delim_as_set) {
-        return (strchr(opt.delim, span->ptr[0]) != 0);
+        return (span->ptr[0] != '\0' && strchr(opt.delim, span->ptr[0]) != 0);
     } else {
         size_t count;
         count = strlen(opt.delim);
-        if(span->ptr + count > span->end) return 0;
+        if(count > (size_t) (span->end - span->ptr)) return 0;
         return (strncmp(span->ptr, opt.delim, count) == 0) ? count : 0;
     }
+}
+
+static inline _Bool
+HH__span_is_whitespace(const char* whitespace, char ch) {
+    return ch != '\0' && strchr(whitespace, ch) != 0;
 }
 
 hh_span_t
@@ -1613,7 +1799,7 @@ HH__span_next_opt(hh_span_t* span, hh_span_opt opt) {
     hh_span_t temp = { .end = span->end };
     if(span->ptr == span->end) return temp;
     if(opt.trim) {
-        while(strchr(whitespace, span->ptr[0]) != 0) ++(span->ptr);
+        while(span->ptr < span->end && HH__span_is_whitespace(whitespace, span->ptr[0])) ++(span->ptr);
     }
     size_t count;
     for(char* cur = span->ptr, *adv; cur <= span->end; ++cur) {
@@ -1621,9 +1807,7 @@ HH__span_next_opt(hh_span_t* span, hh_span_opt opt) {
         count = HH__span_matches(&temp, opt);
         if(count == SIZE_MAX) {
             if(opt.trim) {
-                --cur;
-                while(cur > span->ptr && strchr(whitespace, cur[0]) != 0) --cur;
-                ++cur;
+                while(cur > span->ptr && HH__span_is_whitespace(whitespace, cur[-1])) --cur;
             }
             temp.ptr = span->ptr;
             temp.end = cur;
@@ -1633,10 +1817,8 @@ HH__span_next_opt(hh_span_t* span, hh_span_opt opt) {
         if(count > 0) {
             adv = cur + count;
             if(opt.trim) {
-                --cur;
-                while(cur > span->ptr && strchr(whitespace, cur[0]) != 0) --cur;
-                ++cur;
-                while(adv < span->end && strchr(whitespace, adv[0]) != 0) ++adv;
+                while(cur > span->ptr && HH__span_is_whitespace(whitespace, cur[-1])) --cur;
+                while(adv < span->end && HH__span_is_whitespace(whitespace, adv[0])) ++adv;
             }
             temp.ptr = span->ptr;
             temp.end = cur;
@@ -1662,25 +1844,16 @@ hh_comp_span(const void* fst, const void* snd, size_t sz) {
     const hh_span_t* span_snd = snd;
     size_t len_fst = hh_span_len(*span_fst);
     size_t len_snd = hh_span_len(*span_snd);
-    int ret = memcmp(span_fst->ptr, span_snd->ptr, HH_MIN(len_fst, len_snd));
+    int ret = (len_fst == 0 || len_snd == 0) ? 0 : memcmp(span_fst->ptr, span_snd->ptr, HH_MIN(len_fst, len_snd));
     if(ret != 0) return ret;
     return (len_fst > len_snd) - (len_fst < len_snd);
 }
 
 char*
 HH__path_join_span(char* path, hh_span_t span) {
+    if(path == NULL) return NULL;
     if(hh_span_len(span) == 0) return path;
-    if(span.ptr[0] == '/' || span.ptr[0] == '\\') ++(span.ptr);
-    if(hh_span_len(span) == 0) return path;
-    (void) hh_darrpop(path);
-    if(hh_darrlast(path) != '/') hh_darrput(path, '/');
-    while(span.ptr != span.end) {
-        hh_darrput(path, span.ptr[0]);
-        span.ptr++;
-    }
-    if(hh_darrlen(path) > 2 && hh_darrlast(path) == '/') (void) hh_darrpop(path);
-    hh_darrput(path, '\0');
-    return path;
+    return HH__path_append(path, span.ptr, hh_span_len(span));
 }
 #endif // HH_IMPLEMENTATION
 #endif // HH__
@@ -1725,14 +1898,12 @@ HH__path_join_span(char* path, hh_span_t span) {
 #define darrswapdel hh_darrswapdel
 #define darrputstr hh_darrputstr
 #define darrputstrn hh_darrputstrn
-#define arena hh_arena
-#define arena_alloc hh_arena_alloc
-#define arena_free hh_arena_free
 #define path_alloc hh_path_alloc
 #define path_exists hh_path_exists
 #define path_is_file hh_path_is_file
 #define path_is_root hh_path_is_root
 #define path_join hh_path_join
+#define path_resolve hh_path_resolve
 #define path_name hh_path_name
 #define path_parent hh_path_parent
 #define path_free hh_path_free
@@ -1746,16 +1917,14 @@ HH__path_join_span(char* path, hh_span_t span) {
 #define edition_t hh_edition_t
 #define edition_supported hh_edition_supported
 #define EDITION_SUPPORTED HH_EDITION_SUPPORTED
-#define timer_t hh_timer_t
-#define timer_start hh_timer_start
-#define timer_duration hh_timer_duration
+#define stopwatch_t hh_stopwatch_t
+#define stopwatch_start hh_stopwatch_start
+#define stopwatch_duration hh_stopwatch_duration
 #define hash_f hh_hash_f
 #define comp_f hh_comp_f
 #define hash_djb2 hh_hash_djb2
 #define hash_cstr hh_hash_cstr
 #define comp_cstr hh_comp_cstr
-#define comp_cstr_owned hh_comp_cstr_owned
-#define copy_cstr hh_copy_cstr
 #define hmap_opt hh_hmap_opt
 #define hmapconfig hh_hmapconfig
 #define hmaplen hh_hmaplen
